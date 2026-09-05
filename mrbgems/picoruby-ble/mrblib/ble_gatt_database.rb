@@ -79,8 +79,9 @@ class BLE
       cmac.update(@hash_src)
       digest = cmac.digest
       0.upto(15) do |i|
-        (c = digest[15 - i]) or raise "digest[#{15 - i}] is nil"
-        @profile_data[@hash_pos + i] = c
+        # digest is raw bytes; String#[] indexes characters, so a digest byte
+        # that is not valid UTF-8 makes the read miss or return the wrong byte.
+        @profile_data.setbyte(@hash_pos + i, digest.getbyte(15 - i) || 0)
       end
     end
 
