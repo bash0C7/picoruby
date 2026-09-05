@@ -29,7 +29,8 @@ class CentralPathsProbe < BLE
            "handle=#{Utils.little_endian_to_int16(event_packet.byteslice(4, 2))} count=#{@notify_seen}"
     end
     super
-    # drive also runs here: connect()'s nested start(10, :TC_IDLE) stops the heartbeat via its ensure block powering HCI off.
+    # Driving from here as well as from the heartbeat keeps the probe from
+    # waiting a whole second once discovery reaches :TC_IDLE.
     drive
   end
 
