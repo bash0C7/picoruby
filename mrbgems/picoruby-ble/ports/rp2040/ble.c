@@ -42,6 +42,24 @@ att_write_callback(hci_con_handle_t connection_handle, uint16_t att_handle, uint
   return 0;
 }
 
+/* The ATT server forwards HCI events to its registered handler for backward
+ * compatibility, so this one takes the ATT-only events. HCI events reach
+ * packet_handler through hci_add_event_handler(); registering that one here
+ * too would deliver HCI_EVENT_DISCONNECTION_COMPLETE twice per disconnection. */
+static void
+att_event_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size)
+{
+  if (packet_type != HCI_EVENT_PACKET) return;
+  switch (hci_event_packet_get_type(packet)) {
+    case ATT_EVENT_MTU_EXCHANGE_COMPLETE:
+    case ATT_EVENT_CAN_SEND_NOW:
+      BLE_push_event(packet, size);
+      break;
+    default:
+      break;
+  }
+}
+
 static void
 packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t size)
 {
@@ -51,8 +69,6 @@ packet_handler(uint8_t packet_type, uint16_t channel, uint8_t *packet, uint16_t 
       switch (hci_event_packet_get_type(packet)) {
         case BTSTACK_EVENT_STATE:
         case HCI_EVENT_DISCONNECTION_COMPLETE:
-        case ATT_EVENT_MTU_EXCHANGE_COMPLETE:
-        case ATT_EVENT_CAN_SEND_NOW:
           BLE_push_event(packet, size);
           break;
         case SM_EVENT_JUST_WORKS_REQUEST:
@@ -150,13 +166,12 @@ BLE_init(const uint8_t *profile_data, int ble_role)
   switch (role) {
     case BLE_ROLE_PERIPHERAL:
       att_server_init(profile_data, att_read_callback, att_write_callback);
-      att_server_register_packet_handler(packet_handler);
+      att_server_register_packet_handler(att_event_handler);
       break;
     case BLE_ROLE_BROADCASTER:
       /* Clear any ATT database left over from a previous peripheral
        * init so BLE_init() never keeps a stale profile pointer. */
       att_server_init(NULL, NULL, NULL);
-      att_server_register_packet_handler(packet_handler);
       break;
     case BLE_ROLE_OBSERVER:
     case BLE_ROLE_CENTRAL:
