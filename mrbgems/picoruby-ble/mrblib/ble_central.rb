@@ -67,8 +67,11 @@ class BLE
     stop_scan # Is it necessary?
     err_code = gap_connect(adv_report.address, adv_report.address_type_code)
     if err_code == 0
+      # The connection completes asynchronously. connect() is called from
+      # inside the run loop, which goes on to deliver LE_CONNECTION_COMPLETE
+      # to packet_callback; a nested start() here would tear the controller
+      # down through its ensure block before that event arrives.
       @state = :TC_W4_CONNECT
-      start(10, :TC_IDLE)
       return true
     else
       puts "Error: #{err_code}"
