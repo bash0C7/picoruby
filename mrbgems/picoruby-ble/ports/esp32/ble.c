@@ -458,8 +458,7 @@ synth_mtu_exchange_complete(uint16_t conn, uint16_t mtu)
 static void
 synth_advertising_report(const struct ble_gap_disc_desc *d)
 {
-  // Pad to >=14 bytes: mrblib/ble_advertising_report.rb requires it and NimBLE can report shorter adverts; safe since inspect_reports() only reads the declared data_length.
-  uint8_t p[14 + 31];
+  uint8_t p[12 + 31];
   uint8_t dlen = d->length_data > 31 ? 31 : d->length_data;
   p[0] = EVT_GAP_ADVERTISING_REPORT;
   p[2] = d->event_type;
@@ -469,10 +468,6 @@ synth_advertising_report(const struct ble_gap_disc_desc *d)
   p[11] = dlen;
   if (dlen) memcpy(p + 12, d->data, dlen);
   uint16_t total_len = 12 + dlen;
-  if (total_len < 14) {
-    memset(p + total_len, 0, 14 - total_len);
-    total_len = 14;
-  }
   p[1] = (uint8_t)(total_len - 2);
   picoruby_nimble_enqueue_event(p, total_len, true);
 }

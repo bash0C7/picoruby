@@ -23,8 +23,10 @@ class BLE
     attr_reader :event_type, :address_type_code, :address, :rssi, :reports
 
     def initialize(packet)
-      if packet.bytesize < 14
-        raise ArgumentError, "packet length must be 14 or more"
+      # 12 bytes of header, then data_length bytes of report data. An advert
+      # carrying no data is a valid report and stops here.
+      if packet.bytesize < 12
+        raise ArgumentError, "packet length must be 12 or more"
       end
       event_code = packet.getbyte(2)
       @event_type = EVENT_TYPE[event_code || -1] || sprintf("0x%02x", event_code)
