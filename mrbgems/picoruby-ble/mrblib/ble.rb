@@ -1,8 +1,5 @@
 require 'mbedtls'
-begin
-  require 'cyw43'
-rescue LoadError
-end
+extern('cyw43', true)
 
 class BLE
   HCI_STATE_OFF = 0
