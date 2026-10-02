@@ -3,32 +3,9 @@
 #include "mruby/string.h"
 #include "mruby/hash.h"
 #include "mruby/array.h"
-#include "task.h"
-
-#ifdef PICORB_PLATFORM_DARWIN
-/* Darwin port: the CoreBluetooth backend (a background queue) fills a
- * thread-safe FIFO in ports/darwin, and the GCD heartbeat timer only
- * raises a flag. ble_scheduler_pump below crosses both into the GC heap
- * on the VM thread at every scheduler entry. */
-#include "mruby/error.h" /* mrb_protect_error for the pump */
-#include "PicoBLEDarwin-Swift.h"
-#include "../../ports/darwin/ble_common.h"
-/* Spelled out: picoruby-mruby/include/hal.h shadows this one on the
-   include path (same workaround as picoruby-irq). */
-#include "../../../picoruby-machine/include/hal.h"
-#if !defined(MRB_USE_TASK_SCHEDULER)
-#error "picoruby-ble on Darwin needs MRB_USE_TASK_SCHEDULER: the CoreBluetooth event pump rides the scheduler-service layer"
-#endif
-#endif
-
-#ifdef PICORB_PLATFORM_ESP32
 #include "mruby/error.h"
-#include "../../ports/esp32/nimble_owner.h"
+#include "task.h"
 #include "../../../picoruby-machine/include/hal.h"
-#if !defined(MRB_USE_TASK_SCHEDULER)
-#error "picoruby-ble on ESP32 needs MRB_USE_TASK_SCHEDULER: the NimBLE event pump rides the scheduler-service layer"
-#endif
-#endif
 
 /*
  * GC strategy: only the current BLE instance is pinned with
@@ -52,17 +29,42 @@ static uint8_t pending_event_count;
 
 #define BLE_MAX_PENDING_EVENTS 16
 
+typedef struct {
+  const uint8_t *data;
+  uint16_t size;
+} push_event_args;
+
+static mrb_value
+push_event_body(mrb_state *mrb, void *ud)
+{
+  push_event_args *args = (push_event_args *)ud;
+  mrb_value event = mrb_str_new(mrb, (const char *)args->data, args->size);
+  if (mrb_task_queue_push(mrb, event_queue, event) == MRB_TASK_QUEUE_PUSH_OK) {
+    pending_event_count++;
+  }
+  return mrb_nil_value();
+}
+
 void
 BLE_push_event(uint8_t *data, uint16_t size)
 {
   if (_mrb == NULL || mrb_nil_p(event_queue) ||
       BLE_MAX_PENDING_EVENTS <= pending_event_count) return;
+  push_event_args args = { data, size };
   int ai = mrb_gc_arena_save(_mrb);
-  mrb_value event = mrb_str_new(_mrb, (const char *)data, size);
-  if (mrb_task_queue_push(_mrb, event_queue, event) == MRB_TASK_QUEUE_PUSH_OK) {
+  mrb_protect_error(_mrb, push_event_body, &args, NULL);
+  mrb_gc_arena_restore(_mrb, ai);
+}
+
+static mrb_value
+heartbeat_body(mrb_state *mrb, void *ud)
+{
+  (void)ud;
+  if (mrb_task_queue_push(mrb, event_queue, mrb_symbol_value(MRB_SYM(heartbeat))) ==
+      MRB_TASK_QUEUE_PUSH_OK) {
     pending_event_count++;
   }
-  mrb_gc_arena_restore(_mrb, ai);
+  return mrb_nil_value();
 }
 
 void
@@ -70,74 +72,18 @@ BLE_heartbeat(void)
 {
   if (_mrb == NULL || mrb_nil_p(event_queue) ||
       BLE_MAX_PENDING_EVENTS <= pending_event_count) return;
-  mrb_state *mrb = _mrb;
-  if (mrb_task_queue_push(mrb, event_queue, mrb_symbol_value(MRB_SYM(heartbeat))) ==
-      MRB_TASK_QUEUE_PUSH_OK) {
-    pending_event_count++;
-  }
-}
-
-#if defined(PICORB_PLATFORM_ESP32) || defined(PICORB_PLATFORM_DARWIN)
-#ifdef PICORB_PLATFORM_ESP32
-#define BLE_PUMP_EVT_MAX PICORUBY_NIMBLE_EVT_MAX
-static uint16_t
-ble_pump_dequeue(uint8_t *buf, uint16_t cap)
-{
-  return picoruby_nimble_dequeue_event(buf, cap);
-}
-static bool
-ble_pump_take_heartbeat(void)
-{
-  return picoruby_nimble_take_heartbeat();
-}
-#else /* PICORB_PLATFORM_DARWIN */
-/* Ceiling for one synthesized packet; the Swift FIFO drops oversize
- * packets at drain time, so this only has to cover what the builders
- * emit (ADV report or GATT event, both far smaller). */
-#define BLE_PUMP_EVT_MAX 512
-static uint16_t
-ble_pump_dequeue(uint8_t *buf, uint16_t cap)
-{
-  int32_t n = pble_drain_one(buf, (int32_t)cap);
-  return (0 < n) ? (uint16_t)n : 0;
-}
-static bool
-ble_pump_take_heartbeat(void)
-{
-  return pble_take_heartbeat();
-}
-#endif
-
-static mrb_value
-ble_pump_body(mrb_state *mrb, void *ud)
-{
-  (void)mrb;
-  (void)ud;
-  uint8_t buf[BLE_PUMP_EVT_MAX];
-  uint16_t n;
-  while (pending_event_count < BLE_MAX_PENDING_EVENTS &&
-         (n = ble_pump_dequeue(buf, sizeof(buf))) > 0) {
-    BLE_push_event(buf, n);
-  }
-  if (pending_event_count < BLE_MAX_PENDING_EVENTS &&
-      ble_pump_take_heartbeat()) {
-    BLE_heartbeat();
-  }
-  return mrb_nil_value();
+  int ai = mrb_gc_arena_save(_mrb);
+  mrb_protect_error(_mrb, heartbeat_body, NULL, NULL);
+  mrb_gc_arena_restore(_mrb, ai);
 }
 
 static void
 ble_scheduler_pump(mrb_state *mrb, void *ud)
 {
   (void)ud;
-  if (_mrb == NULL || mrb != _mrb || mrb_nil_p(event_queue)) return;
-  mrb_bool error = FALSE;
-  int ai = mrb_gc_arena_save(mrb);
-  mrb_protect_error(mrb, ble_pump_body, NULL, &error);
-  mrb_gc_arena_restore(mrb, ai);
-  if (error) mrb->exc = NULL;
+  if (mrb != _mrb || mrb_nil_p(event_queue)) return;
+  BLE_poll(BLE_MAX_PENDING_EVENTS - pending_event_count);
 }
-#endif
 
 static mrb_value
 mrb_event_popped(mrb_state *mrb, mrb_value self)
@@ -153,24 +99,44 @@ mrb_event_queue_cleared(mrb_state *mrb, mrb_value self)
   return mrb_nil_value();
 }
 
+typedef struct {
+  uint16_t att_handle;
+  const uint8_t *data;
+  uint16_t size;
+} write_data_args;
+
+static mrb_value
+write_data_body(mrb_state *mrb, void *ud)
+{
+  write_data_args *args = (write_data_args *)ud;
+  mrb_value key = mrb_fixnum_value(args->att_handle);
+  mrb_value write_value = mrb_str_new(mrb, (const char *)args->data, args->size);
+  write_values_mutex = true;
+  mrb_value queue = mrb_hash_get(mrb, write_values, key);
+  if (!mrb_array_p(queue)) {
+    queue = mrb_ary_new_capa(mrb, 4);
+    mrb_hash_set(mrb, write_values, key, queue);
+  }
+  mrb_ary_push(mrb, queue, write_value);
+  write_values_mutex = false;
+  return mrb_nil_value();
+}
+
 int
 BLE_write_data(uint16_t att_handle, const uint8_t *data, uint16_t size)
 {
   if (att_handle == 0 || size == 0 || _mrb == NULL || mrb_hash_p(write_values) == false) {
     return -1;
   }
-  mrb_value key = mrb_fixnum_value(att_handle);
+  write_data_args args = { att_handle, data, size };
+  mrb_bool error = FALSE;
   int ai = mrb_gc_arena_save(_mrb);
-  mrb_value write_value = mrb_str_new(_mrb, (const char *)data, size);
-  write_values_mutex = true;
-  mrb_value queue = mrb_hash_get(_mrb, write_values, key);
-  if (!mrb_array_p(queue)) {
-    queue = mrb_ary_new_capa(_mrb, 4);
-    mrb_hash_set(_mrb, write_values, key, queue);
-  }
-  mrb_ary_push(_mrb, queue, write_value);
-  write_values_mutex = false;
+  mrb_protect_error(_mrb, write_data_body, &args, &error);
   mrb_gc_arena_restore(_mrb, ai);
+  if (error) {
+    write_values_mutex = false;
+    return -1;
+  }
   return 0;
 }
 
@@ -283,9 +249,7 @@ mrb__init(mrb_state *mrb, mrb_value self)
   write_values = new_write_values;
   read_values = new_read_values;
   pending_event_count = 0;
-#if defined(PICORB_PLATFORM_ESP32) || defined(PICORB_PLATFORM_DARWIN)
   picorb_scheduler_service_add(mrb, ble_scheduler_pump, NULL);
-#endif
 
   if (release_prev) {
     mrb_gc_unregister(mrb, prev_ble);
@@ -330,9 +294,7 @@ mrb_picoruby_ble_gem_init(mrb_state* mrb)
 void
 mrb_picoruby_ble_gem_final(mrb_state* mrb)
 {
-#if defined(PICORB_PLATFORM_ESP32) || defined(PICORB_PLATFORM_DARWIN)
   picorb_scheduler_service_remove(mrb, ble_scheduler_pump, NULL);
-#endif
   if (profile_buf) {
     mrb_free(mrb, profile_buf);
     profile_buf = NULL;

@@ -157,11 +157,9 @@ flush_writes(void)
   }
 }
 
-uint16_t
-picoruby_nimble_dequeue_event(uint8_t *out, uint16_t cap)
+static uint16_t
+dequeue_event(uint8_t *out, uint16_t cap)
 {
-  flush_writes();
-  picoruby_ble_refresh_read_mirrors();
   evq_entry_t entry;
   taskENTER_CRITICAL(&evq_mux);
   if (evq_count == 0) {
@@ -184,12 +182,28 @@ heartbeat_timer_cb(void *arg)
   heartbeat_pending = true;
 }
 
-bool
-picoruby_nimble_take_heartbeat(void)
+static bool
+take_heartbeat(void)
 {
   if (!heartbeat_pending) return false;
   heartbeat_pending = false;
   return true;
+}
+
+void
+BLE_poll(int budget)
+{
+  flush_writes();
+  picoruby_ble_refresh_read_mirrors();
+  uint8_t buf[EVQ_PKT_MAX];
+  uint16_t n;
+  while (budget > 0 && (n = dequeue_event(buf, sizeof(buf))) > 0) {
+    BLE_push_event(buf, n);
+    budget--;
+  }
+  if (budget > 0 && take_heartbeat()) {
+    BLE_heartbeat();
+  }
 }
 
 void
