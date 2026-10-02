@@ -22,10 +22,8 @@
 #endif
 
 #ifdef PICORB_PLATFORM_ESP32
-#include "mruby/error.h" /* mrb_protect_error for the pump */
+#include "mruby/error.h"
 #include "../../ports/esp32/nimble_owner.h"
-/* Spelled out: picoruby-mruby/include/hal.h shadows this one on the
-   include path (same workaround as picoruby-irq). */
 #include "../../../picoruby-machine/include/hal.h"
 #if !defined(MRB_USE_TASK_SCHEDULER)
 #error "picoruby-ble on ESP32 needs MRB_USE_TASK_SCHEDULER: the NimBLE event pump rides the scheduler-service layer"
@@ -80,15 +78,6 @@ BLE_heartbeat(void)
 }
 
 #if defined(PICORB_PLATFORM_ESP32) || defined(PICORB_PLATFORM_DARWIN)
-/* The radio backend fills a thread-safe queue from its own thread
- * (NimBLE's FreeRTOS task on ESP32, CoreBluetooth's GCD queue on
- * Darwin), and the heartbeat timer only raises a flag. Both cross into
- * the GC heap here, on the VM thread, at every scheduler entry: the
- * queue is drained as far as the pending-event budget allows (the rest
- * stays queued for the next entry instead of being dropped), and the
- * flag becomes BLE_heartbeat(). Registered through the
- * scheduler-service layer — the raw hook slot belongs to
- * picoruby-machine's dispatcher. */
 #ifdef PICORB_PLATFORM_ESP32
 #define BLE_PUMP_EVT_MAX PICORUBY_NIMBLE_EVT_MAX
 static uint16_t
@@ -141,15 +130,7 @@ static void
 ble_scheduler_pump(mrb_state *mrb, void *ud)
 {
   (void)ud;
-  /* mrb != _mrb can only mean a second VM's scheduler is calling: the
-   * cached statics belong to _mrb, so do nothing for anyone else. */
   if (_mrb == NULL || mrb != _mrb || mrb_nil_p(event_queue)) return;
-  /* The hook runs at the top of the scheduler loop, outside any task's
-   * protect frame: an exception escaping here (mrb_str_new can raise
-   * NoMemoryError) would unwind the whole scheduler, not one task.
-   * Contain it — the event being pushed is dropped, which is the same
-   * outcome the pending-event budget already allows. The arena
-   * save/restore pairs with mrb_protect_error rooting its result. */
   mrb_bool error = FALSE;
   int ai = mrb_gc_arena_save(mrb);
   mrb_protect_error(mrb, ble_pump_body, NULL, &error);

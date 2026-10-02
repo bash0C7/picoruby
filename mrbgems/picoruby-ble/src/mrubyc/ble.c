@@ -1,7 +1,5 @@
 #ifdef PICORB_PLATFORM_ESP32
 #include "../../ports/esp32/nimble_owner.h"
-/* Spelled out: picoruby-mruby/include/hal.h shadows this one on the
-   include path (same workaround as picoruby-irq). */
 #include "../../../picoruby-machine/include/hal.h"
 #if !defined(MRBC_TASK_SCHEDULER_HOOK)
 #error "picoruby-ble on the ESP32 mruby/c build needs MRBC_TASK_SCHEDULER_HOOK: the NimBLE event pump rides the scheduler-service layer"
@@ -45,11 +43,6 @@ BLE_heartbeat(void)
 }
 
 #ifdef PICORB_PLATFORM_ESP32
-/* NimBLE fills a plain ring buffer from its own FreeRTOS task, and the
- * heartbeat timer only raises a flag. Both cross into the VM heap here,
- * on the VM thread, at every scheduler entry — the mruby/c twin of the
- * pump in src/mruby/ble.c. Without this, the mruby/c build had no
- * dequeue at all and events never left the ring. */
 static void
 ble_scheduler_pump(void *ud)
 {
@@ -221,9 +214,6 @@ c__init(mrbc_vm *vm, mrbc_value *v, int argc)
   mrbc_decref(&prev_write_values);
   mrbc_decref(&prev_read_values);
 #ifdef PICORB_PLATFORM_ESP32
-  /* Adding the same fn/ud twice is a no-op, so a re-init is safe. The
-   * hook is process-global and the VM lives until reset; there is no
-   * teardown to unregister from (same as picoruby-irq). */
   picorb_scheduler_service_add(ble_scheduler_pump, NULL);
 #endif
 
