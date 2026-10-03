@@ -79,13 +79,16 @@
   PBLEPeripheral.shared.requestCanSendNow()
 }
 
+/// VM-thread peripheral pump: flush pending writes into the mruby write table and
+/// refresh the read cache — the one place the backend may touch mruby. A no-op
+/// when the peripheral backend is inactive (central/observer builds).
+@c public func pble_peripheral_pump() {
+  PBLEPeripheral.shared.pump()
+}
+
 /// VM-thread drain: copy one queued packet into `buf` (capacity `cap`); returns
 /// the packet length, or 0 when empty or when an oversize packet was dropped.
-/// Also pumps the peripheral backend (flush pending writes + refresh the read
-/// cache) here, on the VM thread — the one place it may touch mruby. A no-op when
-/// the peripheral backend is inactive (central/observer builds).
 @c public func pble_drain_one(_ buf: UnsafeMutablePointer<UInt8>, _ cap: Int32) -> Int32 {
-  PBLEPeripheral.shared.pump()
   return pbleSharedFifo.drainInto(buf, Int(cap))
 }
 
@@ -105,8 +108,10 @@
 
 @c public func pble_peripheral_request_can_send_now() {}
 
-/// watchOS: peripheral バックエンドが存在しないので pump() は無い。central の
-/// パケットを運ぶ FIFO の drain だけを行う。
+/// watchOS: peripheral バックエンドが存在しないので pump は no-op。
+@c public func pble_peripheral_pump() {}
+
+/// central のパケットを運ぶ FIFO の drain。
 @c public func pble_drain_one(_ buf: UnsafeMutablePointer<UInt8>, _ cap: Int32) -> Int32 {
   return pbleSharedFifo.drainInto(buf, Int(cap))
 }

@@ -3,7 +3,7 @@
  * with rp2040: a GATT server driven from Ruby. The value tables stay generic —
  * advertise/notify pass through the same BLE_read_data the rp2040 port uses; the
  * Swift backend's reads/writes are mirrored to/from those tables on the VM thread
- * (see PicoBLEPeripheral.pump, driven from pble_drain_one). */
+ * (see PicoBLEPeripheral.pump, driven from BLE_poll via pble_peripheral_pump). */
 #include <stdint.h>
 #include <stdbool.h>
 

@@ -34,9 +34,9 @@ Characteristic values live in the generic mruby read/write tables (`BLE_read_dat
 callback runs on the `pble.cb.peri` queue — not the VM thread — the backend never
 calls those tables from a callback: a read is answered from a Swift-side cache, a
 write or subscribe is queued, and both the cache refresh and the queued writes are
-applied on the VM thread by `pump()` (driven from `pble_drain_one` at each
-scheduler entry). This keeps the "mruby only on the VM thread" invariant the central path
-relies on. These four peripheral events reach the Ruby `packet_callback`:
+applied on the VM thread by `pump()` (driven from `pble_peripheral_pump` at the
+start of every `BLE_poll`, independent of the event budget). This keeps the
+"mruby only on the VM thread" invariant the central path relies on. These four peripheral events reach the Ruby `packet_callback`:
 
 | event | code | when |
 |---|---|---|
@@ -68,17 +68,19 @@ Two threads, with all mruby access confined to the VM thread.
   single-slot mailbox in shared `src/mruby/ble.c` would otherwise overwrite.
   An oversize packet (larger than the drain buffer) is dropped and logged so
   it cannot wedge the FIFO head and stall every later packet.
-- **The VM thread** drains the FIFO in `ble_scheduler_pump`
-  (`src/mruby/ble.c`), registered through the scheduler-service layer: at
-  every scheduler entry it calls `pble_drain_one` until the FIFO is empty
-  or the pending-event budget is reached, and feeds each packet to
+- **The VM thread** drains the FIFO in `BLE_poll` (`ports/darwin/ble.c`),
+  the port→VM contract function declared in `include/ble.h`. The shared
+  glue (`src/mruby/ble.c`) registers one scheduler service that calls
+  `BLE_poll(budget)` at every scheduler entry with the number of events
+  the Ruby queue can still take. `BLE_poll` first runs the peripheral
+  pump (`pble_peripheral_pump`), then calls `pble_drain_one` until the
+  FIFO is empty or the budget is spent, feeding each packet to
   `BLE_push_event`. This is the only place `BLE_push_event` runs. The GCD
-  heartbeat timer only raises a flag (`pble_take_heartbeat`); the pump
+  heartbeat timer only raises a flag (`pble_take_heartbeat`); `BLE_poll`
   turns it into `BLE_heartbeat()` on the VM thread.
-- `mrblib/ble.rb` carries no Darwin-specific code and stays
-  architecture-neutral. The only shared-code touch is the
-  `PICORB_PLATFORM_DARWIN` pump in `src/mruby/ble.c`, following
-  the platform `#ifdef` convention used by other gems.
+- `mrblib/ble.rb` and the shared C glue carry no Darwin-specific code.
+  Everything Darwin lives under `ports/darwin/`, selected at link time
+  like the rp2040 and esp32 ports.
 - Commands issued from the VM thread (connect, scan, discover, read)
   dispatch the actual CoreBluetooth calls onto `pble.cb` so all
   CoreBluetooth interaction stays on that one queue.
@@ -113,10 +115,8 @@ CoreBluetooth objects live on the Swift side, so the registry does too
 
 The port self-compiles when `picoruby-ble` is included on a Darwin host:
 `mrbgem.rake` runs `swift build` to produce the PicoBLEDarwin dylib,
-compiles `ports/darwin/*.c`, adds the linker flags, and defines
-`PICORB_PLATFORM_DARWIN` on `build.darwin?` so the shared C code's
-`#ifdef PICORB_PLATFORM_DARWIN` drain hook activates. The only build
-config addition needed is the gem:
+compiles `ports/darwin/*.c`, and adds the linker flags on `build.darwin?`.
+The only build config addition needed is the gem:
 
 ```ruby
 conf.gem core: "picoruby-ble"

@@ -18,7 +18,7 @@ import CBLEBridge
 //     NEVER call BLE_read_data / BLE_write_data (those touch mruby hashes and would
 //     race the GC). A read is answered from a Swift-side cache; a write / subscribe
 //     is appended to a Swift-side pending queue.
-//   * `pump()` runs on the VM thread (driven from pble_drain_one every poll tick).
+//   * `pump()` runs on the VM thread (driven from pble_peripheral_pump at every BLE_poll).
 //     It is the ONLY place BLE_write_data / BLE_read_data are called: it flushes the
 //     pending writes into mruby and refreshes the read cache from mruby.
 // btstack-format events (state / disconnect / MTU / can-send-now) are pushed to the
@@ -246,7 +246,7 @@ final class PBLEPeripheral: NSObject, CBPeripheralManagerDelegate, @unchecked Se
 
   // ---- VM-thread pump (the ONLY site that calls into mruby) ----
 
-  /// Driven from pble_drain_one each poll tick. Flush pending writes into the mruby
+  /// Driven from pble_peripheral_pump at every BLE_poll. Flush pending writes into the mruby
   /// write-value table and refresh the read cache from the mruby read-value table.
   func pump() {
     lock.lock()
