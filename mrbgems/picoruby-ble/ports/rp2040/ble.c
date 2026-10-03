@@ -197,12 +197,6 @@ BLE_hci_power_control(uint8_t power_mode)
 }
 
 void
-BLE_poll(int budget)
-{
-  (void)budget;
-}
-
-void
 BLE_gap_local_bd_addr(uint8_t *local_addr)
 {
   gap_local_bd_addr(local_addr);

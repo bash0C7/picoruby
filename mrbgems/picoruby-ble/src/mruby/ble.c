@@ -3,9 +3,7 @@
 #include "mruby/string.h"
 #include "mruby/hash.h"
 #include "mruby/array.h"
-#include "mruby/error.h"
 #include "task.h"
-#include "../../../picoruby-machine/include/hal.h"
 
 /*
  * GC strategy: only the current BLE instance is pinned with
@@ -29,42 +27,17 @@ static uint8_t pending_event_count;
 
 #define BLE_MAX_PENDING_EVENTS 16
 
-typedef struct {
-  const uint8_t *data;
-  uint16_t size;
-} push_event_args;
-
-static mrb_value
-push_event_body(mrb_state *mrb, void *ud)
-{
-  push_event_args *args = (push_event_args *)ud;
-  mrb_value event = mrb_str_new(mrb, (const char *)args->data, args->size);
-  if (mrb_task_queue_push(mrb, event_queue, event) == MRB_TASK_QUEUE_PUSH_OK) {
-    pending_event_count++;
-  }
-  return mrb_nil_value();
-}
-
 void
 BLE_push_event(uint8_t *data, uint16_t size)
 {
   if (_mrb == NULL || mrb_nil_p(event_queue) ||
       BLE_MAX_PENDING_EVENTS <= pending_event_count) return;
-  push_event_args args = { data, size };
   int ai = mrb_gc_arena_save(_mrb);
-  mrb_protect_error(_mrb, push_event_body, &args, NULL);
-  mrb_gc_arena_restore(_mrb, ai);
-}
-
-static mrb_value
-heartbeat_body(mrb_state *mrb, void *ud)
-{
-  (void)ud;
-  if (mrb_task_queue_push(mrb, event_queue, mrb_symbol_value(MRB_SYM(heartbeat))) ==
-      MRB_TASK_QUEUE_PUSH_OK) {
+  mrb_value event = mrb_str_new(_mrb, (const char *)data, size);
+  if (mrb_task_queue_push(_mrb, event_queue, event) == MRB_TASK_QUEUE_PUSH_OK) {
     pending_event_count++;
   }
-  return mrb_nil_value();
+  mrb_gc_arena_restore(_mrb, ai);
 }
 
 void
@@ -72,9 +45,24 @@ BLE_heartbeat(void)
 {
   if (_mrb == NULL || mrb_nil_p(event_queue) ||
       BLE_MAX_PENDING_EVENTS <= pending_event_count) return;
-  int ai = mrb_gc_arena_save(_mrb);
-  mrb_protect_error(_mrb, heartbeat_body, NULL, NULL);
-  mrb_gc_arena_restore(_mrb, ai);
+  mrb_state *mrb = _mrb;
+  if (mrb_task_queue_push(mrb, event_queue, mrb_symbol_value(MRB_SYM(heartbeat))) ==
+      MRB_TASK_QUEUE_PUSH_OK) {
+    pending_event_count++;
+  }
+}
+
+#ifndef PICORB_PLATFORM_RP2
+#include "mruby/error.h"
+#include "../../../picoruby-machine/include/hal.h"
+
+static mrb_value
+ble_pump_body(mrb_state *mrb, void *ud)
+{
+  (void)mrb;
+  (void)ud;
+  BLE_poll(BLE_MAX_PENDING_EVENTS - pending_event_count);
+  return mrb_nil_value();
 }
 
 static void
@@ -82,8 +70,37 @@ ble_scheduler_pump(mrb_state *mrb, void *ud)
 {
   (void)ud;
   if (mrb != _mrb || mrb_nil_p(event_queue)) return;
-  BLE_poll(BLE_MAX_PENDING_EVENTS - pending_event_count);
+  mrb_bool error = FALSE;
+  int ai = mrb_gc_arena_save(mrb);
+  mrb_protect_error(mrb, ble_pump_body, NULL, &error);
+  mrb_gc_arena_restore(mrb, ai);
+  if (error) write_values_mutex = false;
 }
+
+static void
+ble_pump_attach(mrb_state *mrb)
+{
+  picorb_scheduler_service_add(mrb, ble_scheduler_pump, NULL);
+}
+
+static void
+ble_pump_detach(mrb_state *mrb)
+{
+  picorb_scheduler_service_remove(mrb, ble_scheduler_pump, NULL);
+}
+#else
+static void
+ble_pump_attach(mrb_state *mrb)
+{
+  (void)mrb;
+}
+
+static void
+ble_pump_detach(mrb_state *mrb)
+{
+  (void)mrb;
+}
+#endif
 
 static mrb_value
 mrb_event_popped(mrb_state *mrb, mrb_value self)
@@ -99,44 +116,24 @@ mrb_event_queue_cleared(mrb_state *mrb, mrb_value self)
   return mrb_nil_value();
 }
 
-typedef struct {
-  uint16_t att_handle;
-  const uint8_t *data;
-  uint16_t size;
-} write_data_args;
-
-static mrb_value
-write_data_body(mrb_state *mrb, void *ud)
-{
-  write_data_args *args = (write_data_args *)ud;
-  mrb_value key = mrb_fixnum_value(args->att_handle);
-  mrb_value write_value = mrb_str_new(mrb, (const char *)args->data, args->size);
-  write_values_mutex = true;
-  mrb_value queue = mrb_hash_get(mrb, write_values, key);
-  if (!mrb_array_p(queue)) {
-    queue = mrb_ary_new_capa(mrb, 4);
-    mrb_hash_set(mrb, write_values, key, queue);
-  }
-  mrb_ary_push(mrb, queue, write_value);
-  write_values_mutex = false;
-  return mrb_nil_value();
-}
-
 int
 BLE_write_data(uint16_t att_handle, const uint8_t *data, uint16_t size)
 {
   if (att_handle == 0 || size == 0 || _mrb == NULL || mrb_hash_p(write_values) == false) {
     return -1;
   }
-  write_data_args args = { att_handle, data, size };
-  mrb_bool error = FALSE;
+  mrb_value key = mrb_fixnum_value(att_handle);
   int ai = mrb_gc_arena_save(_mrb);
-  mrb_protect_error(_mrb, write_data_body, &args, &error);
-  mrb_gc_arena_restore(_mrb, ai);
-  if (error) {
-    write_values_mutex = false;
-    return -1;
+  mrb_value write_value = mrb_str_new(_mrb, (const char *)data, size);
+  write_values_mutex = true;
+  mrb_value queue = mrb_hash_get(_mrb, write_values, key);
+  if (!mrb_array_p(queue)) {
+    queue = mrb_ary_new_capa(_mrb, 4);
+    mrb_hash_set(_mrb, write_values, key, queue);
   }
+  mrb_ary_push(_mrb, queue, write_value);
+  write_values_mutex = false;
+  mrb_gc_arena_restore(_mrb, ai);
   return 0;
 }
 
@@ -249,7 +246,7 @@ mrb__init(mrb_state *mrb, mrb_value self)
   write_values = new_write_values;
   read_values = new_read_values;
   pending_event_count = 0;
-  picorb_scheduler_service_add(mrb, ble_scheduler_pump, NULL);
+  ble_pump_attach(mrb);
 
   if (release_prev) {
     mrb_gc_unregister(mrb, prev_ble);
@@ -294,7 +291,7 @@ mrb_picoruby_ble_gem_init(mrb_state* mrb)
 void
 mrb_picoruby_ble_gem_final(mrb_state* mrb)
 {
-  picorb_scheduler_service_remove(mrb, ble_scheduler_pump, NULL);
+  ble_pump_detach(mrb);
   if (profile_buf) {
     mrb_free(mrb, profile_buf);
     profile_buf = NULL;
