@@ -78,6 +78,7 @@ final class PBLECentral: NSObject, CBCentralManagerDelegate, CBPeripheralDelegat
   private var cccdCharByHandle: [UInt8: CBCharacteristic] = [:]  // synthetic CCCD handle -> its characteristic
   private var cccdStateByHandle: [UInt8: [UInt8]] = [:]          // synthetic CCCD handle -> last-written [enable,0x00]
   private var pendingReadChars: Set<ObjectIdentifier> = []       // chars with an in-flight explicit read (vs notification)
+  private var pendingWrites: [(CBCharacteristic, Data)] = []
   private var maxCharValueHandle: UInt8 = 0
   private var maxDescriptorHandle: UInt8 = 0
 
@@ -208,8 +209,17 @@ final class PBLECentral: NSObject, CBCentralManagerDelegate, CBPeripheralDelegat
   /// Write without response to a characteristic value handle (e.g. NUS RX).
   func writeValueWithoutResponse(_ conn: UInt16, _ valueHandle: UInt8, _ bytes: [UInt8]) {
     cbQueue.async { [self] in
-      guard let ch = readCharByValueHandle[valueHandle], let p = peripheral else { return }
-      p.writeValue(Data(bytes), for: ch, type: .withoutResponse)
+      guard let ch = readCharByValueHandle[valueHandle], peripheral != nil else { return }
+      pendingWrites.append((ch, Data(bytes)))
+      flushWrites()
+    }
+  }
+
+  private func flushWrites() {
+    guard let p = peripheral else { return }
+    while !pendingWrites.isEmpty && p.canSendWriteWithoutResponse {
+      let (ch, data) = pendingWrites.removeFirst()
+      p.writeValue(data, for: ch, type: .withoutResponse)
     }
   }
 
@@ -339,6 +349,10 @@ final class PBLECentral: NSObject, CBCentralManagerDelegate, CBPeripheralDelegat
     }
   }
 
+  func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
+    if peripheral === self.peripheral { flushWrites() }
+  }
+
   func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor descriptor: CBDescriptor, error: Error?) {
     let h = handleForDesc[ObjectIdentifier(descriptor)] ?? 0
     push(pbleValueResult(valueHandle: h, value: bytesOfAny(descriptor.value)))
@@ -355,6 +369,7 @@ final class PBLECentral: NSObject, CBCentralManagerDelegate, CBPeripheralDelegat
     valueHandleForChar.removeAll(); handleForDesc.removeAll()
     cccdCharByHandle.removeAll(); cccdStateByHandle.removeAll()
     pendingReadChars.removeAll()
+    pendingWrites.removeAll()
     pendingCharSvcs = 0; pendingDescChars = 0
   }
 
