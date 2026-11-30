@@ -399,7 +399,7 @@ static void
 picoruby_ble_synth_state_working(void)
 {
   uint8_t p[3] = { EVT_BTSTACK_STATE, 1, HCI_STATE_WORKING };
-  picoruby_nimble_enqueue_event(p, sizeof(p), false);
+  picoruby_nimble_enqueue_event(p, sizeof(p));
 }
 
 static void
@@ -417,7 +417,7 @@ synth_query_complete(uint16_t conn, uint8_t status)
   uint8_t p[GATT_EVENT_PAYLOAD_OFFSET + 1];
   gatt_event_header(p, EVT_GATT_QUERY_COMPLETE, sizeof(p) - 2, conn);
   p[GATT_EVENT_PAYLOAD_OFFSET] = status;
-  picoruby_nimble_enqueue_event(p, sizeof(p), false);
+  picoruby_nimble_enqueue_event(p, sizeof(p));
 }
 
 static uint8_t
@@ -446,7 +446,7 @@ synth_le_connection_complete(uint16_t handle, uint8_t status)
     put_le16(p + 16, desc.conn_latency);
     put_le16(p + 18, desc.supervision_timeout);
   }
-  picoruby_nimble_enqueue_event(p, sizeof(p), false);
+  picoruby_nimble_enqueue_event(p, sizeof(p));
 }
 
 static void
@@ -454,7 +454,7 @@ synth_disconnection_complete(uint16_t handle, uint8_t reason)
 {
   uint8_t p[6] = { EVT_DISCONNECTION_COMPLETE, 4, 0, 0, 0, reason };
   put_le16(p + 3, handle);
-  picoruby_nimble_enqueue_event(p, sizeof(p), false);
+  picoruby_nimble_enqueue_event(p, sizeof(p));
 }
 
 static void
@@ -463,7 +463,7 @@ synth_mtu_exchange_complete(uint16_t conn, uint16_t mtu)
   uint8_t p[6] = { EVT_ATT_MTU_EXCHANGE_COMPLETE, 4, 0, 0, 0, 0 };
   put_le16(p + 2, conn);
   put_le16(p + 4, mtu);
-  picoruby_nimble_enqueue_event(p, sizeof(p), false);
+  picoruby_nimble_enqueue_event(p, sizeof(p));
 }
 
 static void
@@ -484,7 +484,7 @@ synth_advertising_report(const struct ble_gap_disc_desc *d)
     total_len = 14;
   }
   p[1] = (uint8_t)(total_len - 2);
-  picoruby_nimble_enqueue_event(p, total_len, true);
+  picoruby_nimble_enqueue_event(p, total_len);
 }
 
 int
@@ -551,7 +551,7 @@ picoruby_ble_gap_event(struct ble_gap_event *event, void *arg)
       put_le16(p + GATT_EVENT_PAYLOAD_OFFSET, event->notify_rx.attr_handle);
       put_le16(p + GATT_EVENT_PAYLOAD_OFFSET + 2, vlen);
       os_mbuf_copydata(event->notify_rx.om, 0, vlen, p + GATT_EVENT_PAYLOAD_OFFSET + 4);
-      picoruby_nimble_enqueue_event(p, GATT_EVENT_PAYLOAD_OFFSET + 4 + vlen, false);
+      picoruby_nimble_enqueue_event(p, GATT_EVENT_PAYLOAD_OFFSET + 4 + vlen);
       break;
     }
     default:
@@ -639,7 +639,7 @@ disc_svc_cb(uint16_t conn, const struct ble_gatt_error *error,
     put_le16(p + GATT_EVENT_PAYLOAD_OFFSET, service->start_handle);
     put_le16(p + GATT_EVENT_PAYLOAD_OFFSET + 2, service->end_handle);
     uuid_to_le128(&service->uuid, p + GATT_EVENT_PAYLOAD_OFFSET + 4);
-    picoruby_nimble_enqueue_event(p, sizeof(p), false);
+    picoruby_nimble_enqueue_event(p, sizeof(p));
   } else {
     synth_query_complete(conn, status_to_u8(error->status));
   }
@@ -656,7 +656,7 @@ emit_characteristic(uint16_t conn, const struct ble_gatt_chr *c, uint16_t end_ha
   put_le16(p + GATT_EVENT_PAYLOAD_OFFSET + 4, end_handle);
   put_le16(p + GATT_EVENT_PAYLOAD_OFFSET + 6, c->properties);
   uuid_to_le128(&c->uuid, p + GATT_EVENT_PAYLOAD_OFFSET + 8);
-  picoruby_nimble_enqueue_event(p, sizeof(p), false);
+  picoruby_nimble_enqueue_event(p, sizeof(p));
 }
 
 static int
@@ -691,7 +691,7 @@ disc_dsc_cb(uint16_t conn, const struct ble_gatt_error *error,
     gatt_event_header(p, EVT_GATT_ALL_DESCRIPTORS_QUERY_RESULT, sizeof(p) - 2, conn);
     put_le16(p + GATT_EVENT_PAYLOAD_OFFSET, dsc->handle);
     uuid_to_le128(&dsc->uuid, p + GATT_EVENT_PAYLOAD_OFFSET + 2);
-    picoruby_nimble_enqueue_event(p, sizeof(p), false);
+    picoruby_nimble_enqueue_event(p, sizeof(p));
   } else {
     synth_query_complete(conn, status_to_u8(error->status));
   }
@@ -711,7 +711,7 @@ read_attr_cb(uint16_t conn, const struct ble_gatt_error *error,
     put_le16(p + GATT_EVENT_PAYLOAD_OFFSET, attr->handle);
     put_le16(p + GATT_EVENT_PAYLOAD_OFFSET + 2, vlen);
     os_mbuf_copydata(attr->om, 0, vlen, p + GATT_EVENT_PAYLOAD_OFFSET + 4);
-    picoruby_nimble_enqueue_event(p, GATT_EVENT_PAYLOAD_OFFSET + 4 + vlen, false);
+    picoruby_nimble_enqueue_event(p, GATT_EVENT_PAYLOAD_OFFSET + 4 + vlen);
   }
   synth_query_complete(conn, status_to_u8(error->status));
   return 0;

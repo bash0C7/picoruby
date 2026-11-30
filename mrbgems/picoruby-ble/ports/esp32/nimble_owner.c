@@ -28,14 +28,14 @@ static const char *TAG = "prb_ble_evq";
 
 typedef struct {
   uint16_t len;
-  bool is_adv;
   uint8_t data[EVQ_PKT_MAX];
 } evq_entry_t;
 
 static evq_entry_t evq[EVQ_DEPTH];
 static int evq_head = 0;
 static int evq_count = 0;
-static uint32_t evq_gen = 0;
+static uint32_t evq_dropped = 0;
+static bool evq_drop_logged = false;
 static portMUX_TYPE evq_mux = portMUX_INITIALIZER_UNLOCKED;
 
 typedef struct {
@@ -60,34 +60,28 @@ static int heartbeat_depth = 0; // nest count: only the outermost disable actual
 static volatile bool heartbeat_pending = false;
 
 void
-picoruby_nimble_enqueue_event(const uint8_t *pkt, uint16_t len, bool coalesce_adv)
+picoruby_nimble_enqueue_event(const uint8_t *pkt, uint16_t len)
 {
   if (len > EVQ_PKT_MAX) {
     ESP_LOGE(TAG, "event of %u bytes exceeds %d, dropped", (unsigned)len, EVQ_PKT_MAX);
     return;
   }
   taskENTER_CRITICAL(&evq_mux);
-  int slot = -1;
-  if (coalesce_adv && evq_count > 0) {
-    int tail = (evq_head + evq_count - 1) % EVQ_DEPTH;
-    if (evq[tail].is_adv) slot = tail;
-  }
-  if (slot == evq_head) evq_gen++;
-  if (slot < 0) {
-    if (evq_count == EVQ_DEPTH) {
-      if (coalesce_adv) {
-        taskEXIT_CRITICAL(&evq_mux);
-        return;
-      }
-      evq_head = (evq_head + 1) % EVQ_DEPTH;
-      evq_count--;
-      evq_gen++;
+  if (evq_count == EVQ_DEPTH) {
+    evq_dropped++;
+    uint32_t dropped = evq_dropped;
+    bool first = !evq_drop_logged;
+    evq_drop_logged = true;
+    taskEXIT_CRITICAL(&evq_mux);
+    if (first) {
+      ESP_LOGW(TAG, "event queue full (depth=%d), dropping newest; total dropped=%lu",
+               EVQ_DEPTH, (unsigned long)dropped);
     }
-    slot = (evq_head + evq_count) % EVQ_DEPTH;
-    evq_count++;
+    return;
   }
+  int slot = (evq_head + evq_count) % EVQ_DEPTH;
+  evq_count++;
   evq[slot].len = len;
-  evq[slot].is_adv = coalesce_adv;
   memcpy(evq[slot].data, pkt, len);
   taskEXIT_CRITICAL(&evq_mux);
 }
@@ -98,7 +92,7 @@ picoruby_nimble_reset_events(void)
   taskENTER_CRITICAL(&evq_mux);
   evq_head = 0;
   evq_count = 0;
-  evq_gen++;
+  evq_drop_logged = false;
   taskEXIT_CRITICAL(&evq_mux);
   heartbeat_pending = false;
 }
@@ -168,7 +162,6 @@ drain_events(void)
   static uint8_t buf[EVQ_PKT_MAX];
   for (;;) {
     uint16_t len;
-    uint32_t gen;
     taskENTER_CRITICAL(&evq_mux);
     if (evq_count == 0) {
       taskEXIT_CRITICAL(&evq_mux);
@@ -176,15 +169,11 @@ drain_events(void)
     }
     len = evq[evq_head].len;
     memcpy(buf, evq[evq_head].data, len);
-    gen = evq_gen;
+    evq_head = (evq_head + 1) % EVQ_DEPTH;
+    evq_count--;
+    evq_drop_logged = false;
     taskEXIT_CRITICAL(&evq_mux);
     BLE_push_event(buf, len);
-    taskENTER_CRITICAL(&evq_mux);
-    if (gen == evq_gen) {
-      evq_head = (evq_head + 1) % EVQ_DEPTH;
-      evq_count--;
-    }
-    taskEXIT_CRITICAL(&evq_mux);
   }
 }
 
