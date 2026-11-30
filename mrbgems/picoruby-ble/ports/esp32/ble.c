@@ -31,7 +31,14 @@ static const char *BLE_TAG = "prb_ble_evq";
 #define EVT_GATT_ALL_DESCRIPTORS_QUERY_RESULT 0xA4
 #define EVT_GATT_CHARACTERISTIC_VALUE_QUERY_RESULT 0xA5
 
+#define HCI_STATE_OFF 0
+#define HCI_STATE_INITIALIZING 1
 #define HCI_STATE_WORKING 2
+#define HCI_STATE_HALTING 3
+#define HCI_STATE_SLEEPING 4
+#define HCI_STATE_FALLING_ASLEEP 5
+#define HCI_POWER_ON 1
+#define HCI_POWER_SLEEP 2
 
 #define BLOB_FLAG_READ 0x0002
 #define BLOB_FLAG_WRITE_NO_RSP 0x0004
@@ -419,10 +426,12 @@ register_services(void)
   return rc;
 }
 
+static uint8_t power_state = HCI_STATE_OFF;
+
 static void
-picoruby_ble_synth_state_working(void)
+synth_state(uint8_t state)
 {
-  uint8_t p[3] = { EVT_BTSTACK_STATE, 1, HCI_STATE_WORKING };
+  uint8_t p[3] = { EVT_BTSTACK_STATE, 1, state };
   picoruby_nimble_enqueue_event(p, sizeof(p));
 }
 
@@ -618,12 +627,18 @@ void
 BLE_hci_power_control(uint8_t power_mode)
 {
   if (!picoruby_nimble_started()) return;
-  if (power_mode == 1) {
+  if (power_mode == HCI_POWER_ON) {
     picoruby_nimble_reset_events();
     picoruby_nimble_heartbeat_enable(true);
-    picoruby_ble_synth_state_working();
-  } else {
-    picoruby_nimble_heartbeat_enable(false);
+    if (power_state != HCI_STATE_WORKING) synth_state(HCI_STATE_INITIALIZING);
+    power_state = HCI_STATE_WORKING;
+    synth_state(power_state);
+    return;
+  }
+  picoruby_nimble_heartbeat_enable(false);
+  uint8_t done = power_mode == HCI_POWER_SLEEP ? HCI_STATE_SLEEPING : HCI_STATE_OFF;
+  if (power_state != done) {
+    synth_state(power_mode == HCI_POWER_SLEEP ? HCI_STATE_FALLING_ASLEEP : HCI_STATE_HALTING);
     switch (role) {
       case BLE_ROLE_PERIPHERAL:
       case BLE_ROLE_BROADCASTER:
@@ -637,6 +652,8 @@ BLE_hci_power_control(uint8_t power_mode)
         break;
     }
   }
+  power_state = done;
+  synth_state(power_state);
 }
 
 void

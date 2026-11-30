@@ -54,7 +54,6 @@ static bool started = false;
 static uint8_t own_addr_type = BLE_OWN_ADDR_PUBLIC;
 static SemaphoreHandle_t sync_sem = NULL;
 static esp_timer_handle_t heartbeat_timer = NULL;
-static int heartbeat_depth = 0;
 static bool heartbeat_pending = false;
 static portMUX_TYPE heartbeat_mux = portMUX_INITIALIZER_UNLOCKED;
 
@@ -207,21 +206,8 @@ void
 picoruby_nimble_heartbeat_enable(bool enable)
 {
   if (heartbeat_timer == NULL) return;
-  if (enable) {
-    if (heartbeat_depth++ > 0) return;
-    esp_timer_start_periodic(heartbeat_timer, HEARTBEAT_PERIOD_US);
-  } else {
-    if (heartbeat_depth > 0) heartbeat_depth--;
-    if (heartbeat_depth > 0) return;
-    esp_timer_stop(heartbeat_timer);
-  }
-}
-
-static void
-heartbeat_force_stop(void)
-{
-  heartbeat_depth = 0;
-  if (heartbeat_timer) esp_timer_stop(heartbeat_timer);
+  esp_timer_stop(heartbeat_timer);
+  if (enable) esp_timer_start_periodic(heartbeat_timer, HEARTBEAT_PERIOD_US);
 }
 
 static void
@@ -318,7 +304,7 @@ int
 picoruby_nimble_stop(void)
 {
   if (!started) return 0;
-  heartbeat_force_stop();
+  picoruby_nimble_heartbeat_enable(false);
   ble_gap_adv_stop();
   ble_gap_disc_cancel();
   nimble_port_stop();
