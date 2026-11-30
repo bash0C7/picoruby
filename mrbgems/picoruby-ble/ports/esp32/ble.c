@@ -229,6 +229,7 @@ gatt_access_cb(uint16_t conn, uint16_t attr_handle, struct ble_gatt_access_ctxt 
       if (ble_hs_mbuf_to_flat(ctxt->om, buf, sizeof(buf), &out_len) != 0) {
         return BLE_ATT_ERR_UNLIKELY;
       }
+      if (out_len == 0) return 0;
       if (picoruby_nimble_enqueue_write(conn, e->ruby_handle, buf, out_len) != 0) {
         return BLE_ATT_ERR_INSUFFICIENT_RES;
       }
