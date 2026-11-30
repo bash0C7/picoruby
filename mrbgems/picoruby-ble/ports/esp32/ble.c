@@ -59,6 +59,12 @@ static const char *BLE_TAG = "prb_ble_evq";
 static enum BLE_role_t role = BLE_ROLE_NONE;
 static uint8_t power_state = HCI_STATE_OFF;
 
+static void
+power_state_reset(void)
+{
+  power_state = HCI_STATE_OFF;
+}
+
 bool
 picoruby_ble_role_peripheral(void)
 {
@@ -422,7 +428,7 @@ parse_att_db(const uint8_t *db, size_t db_len)
 static int
 register_services(void)
 {
-  power_state = HCI_STATE_OFF;
+  power_state_reset();
   if (!have_services) return 0;
   int rc = ble_gatts_count_cfg(svc_defs);
   if (rc == 0) rc = ble_gatts_add_svcs(svc_defs);
