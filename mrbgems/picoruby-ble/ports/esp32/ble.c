@@ -57,6 +57,7 @@ static const char *BLE_TAG = "prb_ble_evq";
 #define RDM_MAX BLE_ATT_ATTR_MAX_LEN
 
 static enum BLE_role_t role = BLE_ROLE_NONE;
+static uint8_t power_state = HCI_STATE_OFF;
 
 bool
 picoruby_ble_role_peripheral(void)
@@ -420,19 +421,35 @@ parse_att_db(const uint8_t *db, size_t db_len)
 static int
 register_services(void)
 {
+  power_state = HCI_STATE_OFF;
   if (!have_services) return 0;
   int rc = ble_gatts_count_cfg(svc_defs);
   if (rc == 0) rc = ble_gatts_add_svcs(svc_defs);
   return rc;
 }
 
-static uint8_t power_state = HCI_STATE_OFF;
-
 static void
 synth_state(uint8_t state)
 {
   uint8_t p[3] = { EVT_BTSTACK_STATE, 1, state };
   picoruby_nimble_enqueue_event(p, sizeof(p));
+}
+
+static void
+power_quiet(void)
+{
+  switch (role) {
+    case BLE_ROLE_PERIPHERAL:
+    case BLE_ROLE_BROADCASTER:
+      BLE_peripheral_stop_advertise();
+      break;
+    case BLE_ROLE_CENTRAL:
+    case BLE_ROLE_OBSERVER:
+      ble_gap_disc_cancel();
+      break;
+    default:
+      break;
+  }
 }
 
 static void
@@ -598,7 +615,6 @@ BLE_init(const uint8_t *profile_data, int ble_role)
   if (picoruby_nimble_started()) {
     picoruby_nimble_stop();
   }
-  power_state = HCI_STATE_OFF;
   have_services = false;
   attr_map_count = 0;
   rdm_used = 0;
@@ -631,30 +647,35 @@ BLE_hci_power_control(uint8_t power_mode)
   if (power_mode == HCI_POWER_ON) {
     picoruby_nimble_reset_events();
     picoruby_nimble_heartbeat_enable(true);
-    if (power_state != HCI_STATE_WORKING) synth_state(HCI_STATE_INITIALIZING);
+    if (power_state == HCI_STATE_WORKING) {
+      synth_state(HCI_STATE_WORKING);
+      return;
+    }
+    synth_state(HCI_STATE_INITIALIZING);
     power_state = HCI_STATE_WORKING;
-    synth_state(power_state);
+    synth_state(HCI_STATE_WORKING);
     return;
   }
   picoruby_nimble_heartbeat_enable(false);
-  uint8_t done = power_mode == HCI_POWER_SLEEP ? HCI_STATE_SLEEPING : HCI_STATE_OFF;
-  if (power_state != done) {
-    synth_state(power_mode == HCI_POWER_SLEEP ? HCI_STATE_FALLING_ASLEEP : HCI_STATE_HALTING);
-    switch (role) {
-      case BLE_ROLE_PERIPHERAL:
-      case BLE_ROLE_BROADCASTER:
-        BLE_peripheral_stop_advertise();
-        break;
-      case BLE_ROLE_CENTRAL:
-      case BLE_ROLE_OBSERVER:
-        ble_gap_disc_cancel();
-        break;
-      default:
-        break;
-    }
+  if (power_state == HCI_STATE_OFF) {
+    synth_state(HCI_STATE_OFF);
+    return;
   }
-  power_state = done;
-  synth_state(power_state);
+  if (power_mode == HCI_POWER_SLEEP) {
+    if (power_state == HCI_STATE_SLEEPING) {
+      synth_state(HCI_STATE_SLEEPING);
+      return;
+    }
+    synth_state(HCI_STATE_FALLING_ASLEEP);
+    power_quiet();
+    power_state = HCI_STATE_SLEEPING;
+    synth_state(HCI_STATE_SLEEPING);
+    return;
+  }
+  synth_state(HCI_STATE_HALTING);
+  power_quiet();
+  power_state = HCI_STATE_OFF;
+  synth_state(HCI_STATE_OFF);
 }
 
 void
