@@ -4,13 +4,16 @@
 #include <stdint.h>
 #include <stdbool.h>
 
+#include "host/ble_att.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 typedef int (*picoruby_nimble_setup_fn)(void);
 
-#define PICORUBY_NIMBLE_EVT_MAX 104
+#define GATT_EVENT_PAYLOAD_OFFSET 8
+#define PICORUBY_NIMBLE_EVT_MAX (GATT_EVENT_PAYLOAD_OFFSET + 4 + BLE_ATT_MTU_MAX)
 
 int picoruby_nimble_start(picoruby_nimble_setup_fn setup);
 int picoruby_nimble_stop(void);

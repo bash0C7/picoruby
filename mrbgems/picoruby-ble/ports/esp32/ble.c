@@ -46,13 +46,20 @@ static const char *BLE_TAG = "prb_ble_evq";
 #define GATT_CHARACTERISTIC_UUID 0x2803
 #define GATT_CCCD_UUID 0x2902
 
-#define GATT_EVENT_PAYLOAD_OFFSET 8
 #define VALUE_EVENT_DATA_MAX (PICORUBY_NIMBLE_EVT_MAX - GATT_EVENT_PAYLOAD_OFFSET - 4)
 
 #define RDM_SLOTS 16
 #define RDM_MAX 256
 
 static enum BLE_role_t role = BLE_ROLE_NONE;
+
+static uint16_t
+value_event_len(uint16_t vlen)
+{
+  if (vlen <= VALUE_EVENT_DATA_MAX) return vlen;
+  ESP_LOGE(BLE_TAG, "value of %u bytes truncated to %u", (unsigned)vlen, (unsigned)VALUE_EVENT_DATA_MAX);
+  return VALUE_EVENT_DATA_MAX;
+}
 
 static uint8_t  rdm_buf[RDM_SLOTS][RDM_MAX];
 static uint16_t rdm_len[RDM_SLOTS];
@@ -537,8 +544,7 @@ picoruby_ble_gap_event(struct ble_gap_event *event, void *arg)
       break;
     case BLE_GAP_EVENT_NOTIFY_RX: {
       if (role != BLE_ROLE_CENTRAL) break;
-      uint16_t vlen = OS_MBUF_PKTLEN(event->notify_rx.om);
-      if (vlen > VALUE_EVENT_DATA_MAX) vlen = VALUE_EVENT_DATA_MAX;
+      uint16_t vlen = value_event_len(OS_MBUF_PKTLEN(event->notify_rx.om));
       uint8_t p[GATT_EVENT_PAYLOAD_OFFSET + 4 + VALUE_EVENT_DATA_MAX];
       gatt_event_header(p, event->notify_rx.indication ? EVT_GATT_INDICATION : EVT_GATT_NOTIFICATION,
                         GATT_EVENT_PAYLOAD_OFFSET + 2 + vlen, event->notify_rx.conn_handle);
@@ -698,8 +704,7 @@ read_attr_cb(uint16_t conn, const struct ble_gatt_error *error,
 {
   (void)arg;
   if (error->status == 0 && attr && attr->om) {
-    uint16_t vlen = OS_MBUF_PKTLEN(attr->om);
-    if (vlen > VALUE_EVENT_DATA_MAX) vlen = VALUE_EVENT_DATA_MAX;
+    uint16_t vlen = value_event_len(OS_MBUF_PKTLEN(attr->om));
     uint8_t p[GATT_EVENT_PAYLOAD_OFFSET + 4 + VALUE_EVENT_DATA_MAX];
     gatt_event_header(p, EVT_GATT_CHARACTERISTIC_VALUE_QUERY_RESULT,
                       GATT_EVENT_PAYLOAD_OFFSET + 2 + vlen, conn);

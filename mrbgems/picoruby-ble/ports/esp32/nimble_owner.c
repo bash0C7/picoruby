@@ -63,7 +63,8 @@ void
 picoruby_nimble_enqueue_event(const uint8_t *pkt, uint16_t len, bool coalesce_adv)
 {
   if (len > EVQ_PKT_MAX) {
-    len = EVQ_PKT_MAX;
+    ESP_LOGE(TAG, "event of %u bytes exceeds %d, dropped", (unsigned)len, EVQ_PKT_MAX);
+    return;
   }
   taskENTER_CRITICAL(&evq_mux);
   int slot = -1;
