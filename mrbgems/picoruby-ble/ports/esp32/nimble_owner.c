@@ -23,7 +23,6 @@ static const char *TAG = "prb_ble_evq";
 #define EVQ_PKT_MAX PICORUBY_NIMBLE_EVT_MAX
 #define WRQ_DEPTH 32
 #define WRQ_PKT_MAX 256
-#define WRQ_RUBY_PENDING_MAX 16
 #define HEARTBEAT_PERIOD_US (1000 * 1000)
 #define SYNC_TIMEOUT_TICKS pdMS_TO_TICKS(2000)
 
@@ -154,7 +153,6 @@ flush_writes(void)
     len = wrq[wrq_head].len;
     memcpy(buf, wrq[wrq_head].data, len);
     taskEXIT_CRITICAL(&wrq_mux);
-    if (BLE_write_pending(handle) >= WRQ_RUBY_PENDING_MAX) return;
     if (BLE_write_data(handle, buf, len) != 0) return;
     taskENTER_CRITICAL(&wrq_mux);
     wrq_head = (wrq_head + 1) % WRQ_DEPTH;
@@ -179,7 +177,7 @@ drain_events(void)
     memcpy(buf, evq[evq_head].data, len);
     gen = evq_gen;
     taskEXIT_CRITICAL(&evq_mux);
-    if (BLE_push_event(buf, len) != 0) return;
+    BLE_push_event(buf, len);
     taskENTER_CRITICAL(&evq_mux);
     if (gen == evq_gen) {
       evq_head = (evq_head + 1) % EVQ_DEPTH;
@@ -204,7 +202,7 @@ picoruby_nimble_pump(void)
   drain_events();
   if (heartbeat_pending) {
     heartbeat_pending = false;
-    if (BLE_heartbeat() != 0) heartbeat_pending = true;
+    BLE_heartbeat();
   }
 }
 
@@ -300,7 +298,7 @@ picoruby_nimble_start(picoruby_nimble_setup_fn setup)
   }
 
   ensure_timers();
-  picoruby_nimble_attach_vm(NULL);
+  picoruby_nimble_attach_vm();
   picoruby_nimble_reset_events();
   picoruby_nimble_reset_writes();
 
