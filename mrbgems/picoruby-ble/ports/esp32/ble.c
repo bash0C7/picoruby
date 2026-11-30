@@ -49,7 +49,7 @@ static const char *BLE_TAG = "prb_ble_evq";
 #define VALUE_EVENT_DATA_MAX (PICORUBY_NIMBLE_EVT_MAX - GATT_EVENT_PAYLOAD_OFFSET - 4)
 
 #define RDM_SLOTS 16
-#define RDM_MAX 256
+#define RDM_MAX BLE_ATT_ATTR_MAX_LEN
 
 static enum BLE_role_t role = BLE_ROLE_NONE;
 
@@ -194,7 +194,7 @@ gatt_access_cb(uint16_t conn, uint16_t attr_handle, struct ble_gatt_access_ctxt 
     }
     case BLE_GATT_ACCESS_OP_WRITE_CHR:
     case BLE_GATT_ACCESS_OP_WRITE_DSC: {
-      static uint8_t buf[256];
+      static uint8_t buf[BLE_ATT_ATTR_MAX_LEN];
       uint16_t out_len = 0;
       if (OS_MBUF_PKTLEN(ctxt->om) > sizeof(buf)) return BLE_ATT_ERR_INVALID_ATTR_VALUE_LEN;
       if (ble_hs_mbuf_to_flat(ctxt->om, buf, sizeof(buf), &out_len) != 0) {
@@ -214,12 +214,23 @@ gatt_access_cb(uint16_t conn, uint16_t attr_handle, struct ble_gatt_access_ctxt 
 void
 picoruby_ble_refresh_read_mirrors(void)
 {
+  static bool cut_logged[RDM_SLOTS];
   for (int i = 0; i < attr_map_count; i++) {
     attr_map_t *e = &attr_map[i];
     if (e->mirror_slot < 0) continue;
     BLE_read_value_t rv = { .att_handle = e->ruby_handle, .data = NULL, .size = 0 };
     if (BLE_read_data(&rv) != 0 || rv.data == NULL) continue;
-    uint16_t n = rv.size > RDM_MAX ? RDM_MAX : rv.size;
+    uint16_t n = rv.size;
+    if (n > RDM_MAX) {
+      if (!cut_logged[e->mirror_slot]) {
+        ESP_LOGE(BLE_TAG, "read value of %u bytes for handle %u truncated to %u",
+                 (unsigned)n, (unsigned)e->ruby_handle, (unsigned)RDM_MAX);
+      }
+      cut_logged[e->mirror_slot] = true;
+      n = RDM_MAX;
+    } else {
+      cut_logged[e->mirror_slot] = false;
+    }
     mirror_store(e->mirror_slot, rv.data, n);
   }
 }

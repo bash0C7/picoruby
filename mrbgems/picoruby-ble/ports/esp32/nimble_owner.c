@@ -19,10 +19,10 @@ static const char *TAG = "prb_ble_evq";
 
 #include "../../include/ble.h"
 
-#define EVQ_DEPTH 32
+#define EVQ_DEPTH 16
 #define EVQ_PKT_MAX PICORUBY_NIMBLE_EVT_MAX
-#define WRQ_DEPTH 32
-#define WRQ_PKT_MAX 256
+#define WRQ_DEPTH 16
+#define WRQ_PKT_MAX BLE_ATT_ATTR_MAX_LEN
 #define HEARTBEAT_PERIOD_US (1000 * 1000)
 #define SYNC_TIMEOUT_TICKS pdMS_TO_TICKS(2000)
 
