@@ -81,7 +81,7 @@ value_event_len(uint16_t vlen)
 
 static uint8_t  rdm_buf[RDM_SLOTS][RDM_MAX];
 static uint16_t rdm_len[RDM_SLOTS];
-static bool     rdm_cut_logged[RDM_SLOTS];
+static bool     rdm_oversize[RDM_SLOTS];
 static int      rdm_used = 0;
 static portMUX_TYPE rdm_mux = portMUX_INITIALIZER_UNLOCKED;
 
@@ -102,6 +102,16 @@ mirror_store(int slot, const uint8_t *data, uint16_t n)
   memcpy(rdm_buf[slot], data, n);
   rdm_len[slot] = n;
   taskEXIT_CRITICAL(&rdm_mux);
+}
+
+static void
+mirror_set_oversize(int slot, bool oversize, uint16_t ruby_handle, uint16_t len)
+{
+  if (oversize && !rdm_oversize[slot]) {
+    ESP_LOGE(BLE_TAG, "read value of %u bytes for handle %u exceeds the ATT maximum of %u; peers read its first %u bytes",
+             (unsigned)len, (unsigned)ruby_handle, (unsigned)RDM_MAX, (unsigned)RDM_MAX);
+  }
+  rdm_oversize[slot] = oversize;
 }
 
 static void
@@ -238,16 +248,8 @@ picoruby_ble_refresh_read_mirrors(void)
     BLE_read_value_t rv = { .att_handle = e->ruby_handle, .data = NULL, .size = 0 };
     if (BLE_read_data(&rv) != 0 || rv.data == NULL) continue;
     uint16_t n = rv.size;
-    if (n > RDM_MAX) {
-      if (!rdm_cut_logged[e->mirror_slot]) {
-        ESP_LOGE(BLE_TAG, "read value of %u bytes for handle %u truncated to %u",
-                 (unsigned)n, (unsigned)e->ruby_handle, (unsigned)RDM_MAX);
-      }
-      rdm_cut_logged[e->mirror_slot] = true;
-      n = RDM_MAX;
-    } else {
-      rdm_cut_logged[e->mirror_slot] = false;
-    }
+    mirror_set_oversize(e->mirror_slot, n > RDM_MAX, e->ruby_handle, n);
+    if (n > RDM_MAX) n = RDM_MAX;
     mirror_store(e->mirror_slot, rv.data, n);
   }
 }
@@ -330,7 +332,7 @@ mirror_assign(attr_map_t *e, uint16_t flags)
   }
   e->mirror_slot = (int16_t)rdm_used++;
   rdm_len[e->mirror_slot] = 0;
-  rdm_cut_logged[e->mirror_slot] = false;
+  rdm_oversize[e->mirror_slot] = false;
 }
 
 static int
