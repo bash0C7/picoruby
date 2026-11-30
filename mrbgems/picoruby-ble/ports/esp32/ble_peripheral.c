@@ -15,23 +15,15 @@
 #include "nimble_owner.h"
 
 static uint16_t con_handle = 0xffff;
-static portMUX_TYPE con_handle_mux = portMUX_INITIALIZER_UNLOCKED;
 
-void
-picoruby_ble_con_handle_set(uint16_t handle)
+int
+picoruby_ble_peripheral_deliver_write(uint16_t conn, uint16_t att_handle, const uint8_t *data, uint16_t len)
 {
-  taskENTER_CRITICAL(&con_handle_mux);
-  con_handle = handle;
-  taskEXIT_CRITICAL(&con_handle_mux);
-}
-
-uint16_t
-picoruby_ble_con_handle_get(void)
-{
-  taskENTER_CRITICAL(&con_handle_mux);
-  uint16_t handle = con_handle;
-  taskEXIT_CRITICAL(&con_handle_mux);
-  return handle;
+  if (0 == BLE_write_data(att_handle, data, len)) {
+    con_handle = conn;
+    return 0;
+  }
+  return -1;
 }
 
 #define ADV_INTERVAL_0625MS 800
@@ -104,19 +96,17 @@ BLE_peripheral_notify(uint16_t att_handle)
   if (BLE_read_data(&read_value) < 0) return;
   if (read_value.size == 0) return;
   uint16_t nimble_handle = picoruby_ble_handle_r2n(att_handle);
-  uint16_t handle = picoruby_ble_con_handle_get();
-  if (nimble_handle == 0 || handle == 0xffff) return;
+  if (nimble_handle == 0 || con_handle == 0xffff) return;
   struct os_mbuf *om = ble_hs_mbuf_from_flat(read_value.data, read_value.size);
   if (om == NULL) return;
-  ble_gatts_notify_custom(handle, nimble_handle, om);
+  ble_gatts_notify_custom(con_handle, nimble_handle, om);
 }
 
 void
 BLE_peripheral_request_can_send_now_event(void)
 {
-  uint16_t handle = picoruby_ble_con_handle_get();
-  uint8_t p[4] = { EVT_ATT_CAN_SEND_NOW, 2, 0, 0 };
-  p[2] = handle & 0xff;
-  p[3] = handle >> 8;
+  if (!picoruby_ble_role_peripheral()) return;
+  if (con_handle == 0xffff || ble_gap_conn_find(con_handle, NULL) != 0) return;
+  uint8_t p[2] = { EVT_ATT_CAN_SEND_NOW, 0 };
   picoruby_nimble_enqueue_event(p, sizeof(p));
 }

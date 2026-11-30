@@ -38,6 +38,7 @@ static uint32_t evq_dropped = 0;
 static portMUX_TYPE evq_mux = portMUX_INITIALIZER_UNLOCKED;
 
 typedef struct {
+  uint16_t conn;
   uint16_t ruby_handle;
   uint16_t len;
   uint8_t data[WRQ_PKT_MAX];
@@ -109,7 +110,7 @@ picoruby_nimble_reset_events(void)
 }
 
 int
-picoruby_nimble_enqueue_write(uint16_t ruby_handle, const uint8_t *data, uint16_t len)
+picoruby_nimble_enqueue_write(uint16_t conn, uint16_t ruby_handle, const uint8_t *data, uint16_t len)
 {
   if (ruby_handle == 0 || len == 0 || len > WRQ_PKT_MAX) return -1;
   taskENTER_CRITICAL(&wrq_mux);
@@ -123,6 +124,7 @@ picoruby_nimble_enqueue_write(uint16_t ruby_handle, const uint8_t *data, uint16_
   }
   int slot = (wrq_head + wrq_count) % WRQ_DEPTH;
   wrq_count++;
+  wrq[slot].conn = conn;
   wrq[slot].ruby_handle = ruby_handle;
   wrq[slot].len = len;
   memcpy(wrq[slot].data, data, len);
@@ -144,6 +146,7 @@ flush_writes(void)
 {
   static uint8_t buf[WRQ_PKT_MAX];
   for (;;) {
+    uint16_t conn;
     uint16_t handle;
     uint16_t len;
     taskENTER_CRITICAL(&wrq_mux);
@@ -151,11 +154,12 @@ flush_writes(void)
       taskEXIT_CRITICAL(&wrq_mux);
       return;
     }
+    conn = wrq[wrq_head].conn;
     handle = wrq[wrq_head].ruby_handle;
     len = wrq[wrq_head].len;
     memcpy(buf, wrq[wrq_head].data, len);
     taskEXIT_CRITICAL(&wrq_mux);
-    if (BLE_write_data(handle, buf, len) != 0) return;
+    if (picoruby_ble_peripheral_deliver_write(conn, handle, buf, len) != 0) return;
     taskENTER_CRITICAL(&wrq_mux);
     wrq_head = (wrq_head + 1) % WRQ_DEPTH;
     wrq_count--;

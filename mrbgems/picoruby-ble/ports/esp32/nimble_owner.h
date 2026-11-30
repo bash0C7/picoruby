@@ -21,7 +21,7 @@ bool picoruby_nimble_started(void);
 uint8_t picoruby_nimble_own_addr_type(void);
 void picoruby_nimble_enqueue_event(const uint8_t *pkt, uint16_t len);
 void picoruby_nimble_reset_events(void);
-int picoruby_nimble_enqueue_write(uint16_t ruby_handle, const uint8_t *data, uint16_t len);
+int picoruby_nimble_enqueue_write(uint16_t conn, uint16_t ruby_handle, const uint8_t *data, uint16_t len);
 void picoruby_nimble_reset_writes(void);
 void picoruby_nimble_heartbeat_enable(bool enable);
 void picoruby_nimble_pump(void);

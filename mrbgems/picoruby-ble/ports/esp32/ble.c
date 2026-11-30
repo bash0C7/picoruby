@@ -30,8 +30,6 @@ static const char *BLE_TAG = "prb_ble_evq";
 #define EVT_GATT_CHARACTERISTIC_QUERY_RESULT 0xA2
 #define EVT_GATT_ALL_DESCRIPTORS_QUERY_RESULT 0xA4
 #define EVT_GATT_CHARACTERISTIC_VALUE_QUERY_RESULT 0xA5
-#define EVT_GATT_NOTIFICATION 0xA7
-#define EVT_GATT_INDICATION 0xA8
 
 #define HCI_STATE_WORKING 2
 
@@ -52,6 +50,12 @@ static const char *BLE_TAG = "prb_ble_evq";
 #define RDM_MAX BLE_ATT_ATTR_MAX_LEN
 
 static enum BLE_role_t role = BLE_ROLE_NONE;
+
+bool
+picoruby_ble_role_peripheral(void)
+{
+  return role == BLE_ROLE_PERIPHERAL;
+}
 
 static uint16_t
 value_event_len(uint16_t vlen)
@@ -200,10 +204,9 @@ gatt_access_cb(uint16_t conn, uint16_t attr_handle, struct ble_gatt_access_ctxt 
       if (ble_hs_mbuf_to_flat(ctxt->om, buf, sizeof(buf), &out_len) != 0) {
         return BLE_ATT_ERR_UNLIKELY;
       }
-      if (picoruby_nimble_enqueue_write(e->ruby_handle, buf, out_len) != 0) {
+      if (picoruby_nimble_enqueue_write(conn, e->ruby_handle, buf, out_len) != 0) {
         return BLE_ATT_ERR_INSUFFICIENT_RES;
       }
-      picoruby_ble_con_handle_set(conn);
       return 0;
     }
     default:
@@ -433,12 +436,19 @@ gatt_event_header(uint8_t *p, uint8_t type, uint8_t len, uint16_t conn)
 }
 
 static void
+enqueue_gatt_event(const uint8_t *p, uint16_t len)
+{
+  if (role != BLE_ROLE_CENTRAL) return;
+  picoruby_nimble_enqueue_event(p, len);
+}
+
+static void
 synth_query_complete(uint16_t conn, uint8_t status)
 {
   uint8_t p[GATT_EVENT_PAYLOAD_OFFSET + 1];
   gatt_event_header(p, EVT_GATT_QUERY_COMPLETE, sizeof(p) - 2, conn);
   p[GATT_EVENT_PAYLOAD_OFFSET] = status;
-  picoruby_nimble_enqueue_event(p, sizeof(p));
+  enqueue_gatt_event(p, sizeof(p));
 }
 
 static uint8_t
@@ -519,7 +529,6 @@ picoruby_ble_gap_event(struct ble_gap_event *event, void *arg)
   switch (event->type) {
     case BLE_GAP_EVENT_CONNECT:
       if (event->connect.status == 0) {
-        picoruby_ble_con_handle_set(event->connect.conn_handle);
         if (role == BLE_ROLE_CENTRAL) {
           synth_le_connection_complete(event->connect.conn_handle, 0);
         }
@@ -531,12 +540,13 @@ picoruby_ble_gap_event(struct ble_gap_event *event, void *arg)
       }
       break;
     case BLE_GAP_EVENT_DISCONNECT:
-      picoruby_ble_con_handle_set(0xffff);
       if (role == BLE_ROLE_PERIPHERAL || role == BLE_ROLE_CENTRAL) {
         synth_disconnection_complete(event->disconnect.conn.conn_handle,
                                      (uint8_t)event->disconnect.reason);
       }
       if (role == BLE_ROLE_PERIPHERAL) {
+        synth_disconnection_complete(event->disconnect.conn.conn_handle,
+                                     (uint8_t)event->disconnect.reason);
         picoruby_ble_peripheral_rearm_adv();
       }
       break;
@@ -557,8 +567,7 @@ picoruby_ble_gap_event(struct ble_gap_event *event, void *arg)
         uint8_t v[2] = { 0x00, 0x00 };
         if (event->subscribe.cur_notify) v[0] = 0x01;
         else if (event->subscribe.cur_indicate) v[0] = 0x02;
-        picoruby_nimble_enqueue_write(e->cccd_ruby_handle, v, 2);
-        picoruby_ble_con_handle_set(event->subscribe.conn_handle);
+        picoruby_nimble_enqueue_write(event->subscribe.conn_handle, e->cccd_ruby_handle, v, 2);
       }
       break;
     }
@@ -567,18 +576,6 @@ picoruby_ble_gap_event(struct ble_gap_event *event, void *arg)
         synth_advertising_report(&event->disc);
       }
       break;
-    case BLE_GAP_EVENT_NOTIFY_RX: {
-      if (role != BLE_ROLE_CENTRAL) break;
-      uint16_t vlen = value_event_len(OS_MBUF_PKTLEN(event->notify_rx.om));
-      uint8_t p[GATT_EVENT_PAYLOAD_OFFSET + 4 + VALUE_EVENT_DATA_MAX];
-      gatt_event_header(p, event->notify_rx.indication ? EVT_GATT_INDICATION : EVT_GATT_NOTIFICATION,
-                        GATT_EVENT_PAYLOAD_OFFSET + 2 + vlen, event->notify_rx.conn_handle);
-      put_le16(p + GATT_EVENT_PAYLOAD_OFFSET, event->notify_rx.attr_handle);
-      put_le16(p + GATT_EVENT_PAYLOAD_OFFSET + 2, vlen);
-      os_mbuf_copydata(event->notify_rx.om, 0, vlen, p + GATT_EVENT_PAYLOAD_OFFSET + 4);
-      picoruby_nimble_enqueue_event(p, GATT_EVENT_PAYLOAD_OFFSET + 4 + vlen);
-      break;
-    }
     default:
       break;
   }
@@ -592,7 +589,6 @@ BLE_init(const uint8_t *profile_data, int ble_role)
   if (picoruby_nimble_started()) {
     picoruby_nimble_stop();
   }
-  picoruby_ble_con_handle_set(0xffff);
   have_services = false;
   attr_map_count = 0;
   rdm_used = 0;
@@ -670,7 +666,7 @@ disc_svc_cb(uint16_t conn, const struct ble_gatt_error *error,
     put_le16(p + GATT_EVENT_PAYLOAD_OFFSET, service->start_handle);
     put_le16(p + GATT_EVENT_PAYLOAD_OFFSET + 2, service->end_handle);
     uuid_to_le128(&service->uuid, p + GATT_EVENT_PAYLOAD_OFFSET + 4);
-    picoruby_nimble_enqueue_event(p, sizeof(p));
+    enqueue_gatt_event(p, sizeof(p));
   } else {
     synth_query_complete(conn, status_to_u8(error->status));
   }
@@ -687,7 +683,7 @@ emit_characteristic(uint16_t conn, const struct ble_gatt_chr *c, uint16_t end_ha
   put_le16(p + GATT_EVENT_PAYLOAD_OFFSET + 4, end_handle);
   put_le16(p + GATT_EVENT_PAYLOAD_OFFSET + 6, c->properties);
   uuid_to_le128(&c->uuid, p + GATT_EVENT_PAYLOAD_OFFSET + 8);
-  picoruby_nimble_enqueue_event(p, sizeof(p));
+  enqueue_gatt_event(p, sizeof(p));
 }
 
 static int
@@ -722,7 +718,7 @@ disc_dsc_cb(uint16_t conn, const struct ble_gatt_error *error,
     gatt_event_header(p, EVT_GATT_ALL_DESCRIPTORS_QUERY_RESULT, sizeof(p) - 2, conn);
     put_le16(p + GATT_EVENT_PAYLOAD_OFFSET, dsc->handle);
     uuid_to_le128(&dsc->uuid, p + GATT_EVENT_PAYLOAD_OFFSET + 2);
-    picoruby_nimble_enqueue_event(p, sizeof(p));
+    enqueue_gatt_event(p, sizeof(p));
   } else {
     synth_query_complete(conn, status_to_u8(error->status));
   }
@@ -742,7 +738,7 @@ read_attr_cb(uint16_t conn, const struct ble_gatt_error *error,
     put_le16(p + GATT_EVENT_PAYLOAD_OFFSET, attr->handle);
     put_le16(p + GATT_EVENT_PAYLOAD_OFFSET + 2, vlen);
     os_mbuf_copydata(attr->om, 0, vlen, p + GATT_EVENT_PAYLOAD_OFFSET + 4);
-    picoruby_nimble_enqueue_event(p, GATT_EVENT_PAYLOAD_OFFSET + 4 + vlen);
+    enqueue_gatt_event(p, GATT_EVENT_PAYLOAD_OFFSET + 4 + vlen);
   }
   synth_query_complete(conn, status_to_u8(error->status));
   return 0;

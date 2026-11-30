@@ -11,8 +11,8 @@
 extern "C" {
 #endif
 
-void picoruby_ble_con_handle_set(uint16_t handle);
-uint16_t picoruby_ble_con_handle_get(void);
+int picoruby_ble_peripheral_deliver_write(uint16_t conn, uint16_t att_handle, const uint8_t *data, uint16_t len);
+bool picoruby_ble_role_peripheral(void);
 
 #define EVT_ATT_CAN_SEND_NOW 0xB7
 
