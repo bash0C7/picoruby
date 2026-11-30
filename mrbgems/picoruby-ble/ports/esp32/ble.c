@@ -490,8 +490,12 @@ synth_mtu_exchange_complete(uint16_t conn, uint16_t mtu)
 static void
 synth_advertising_report(const struct ble_gap_disc_desc *d)
 {
+  if (d->length_data > 31) {
+    ESP_LOGW(BLE_TAG, "advertising report of %u bytes dropped", (unsigned)d->length_data);
+    return;
+  }
   uint8_t p[14 + 31];
-  uint8_t dlen = d->length_data > 31 ? 31 : d->length_data;
+  uint8_t dlen = d->length_data;
   p[0] = EVT_GAP_ADVERTISING_REPORT;
   p[2] = d->event_type;
   p[3] = d->addr.type;
@@ -600,9 +604,15 @@ BLE_init(const uint8_t *profile_data, int ble_role)
   if (profile_data) {
     size_t len = att_db_byte_length(profile_data);
     owned_profile_data = (uint8_t *)malloc(len);
-    if (owned_profile_data == NULL) return -1;
+    if (owned_profile_data == NULL) {
+      ESP_LOGE(BLE_TAG, "profile copy allocation failed: %u bytes", (unsigned)len);
+      return -1;
+    }
     memcpy(owned_profile_data, profile_data, len);
-    if (parse_att_db(owned_profile_data, len) < 0) return -1;
+    if (parse_att_db(owned_profile_data, len) < 0) {
+      ESP_LOGE(BLE_TAG, "profile could not be converted to NimBLE service definitions");
+      return -1;
+    }
   }
 
   return picoruby_nimble_start(register_services);

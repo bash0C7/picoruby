@@ -35,7 +35,6 @@ static evq_entry_t evq[EVQ_DEPTH];
 static int evq_head = 0;
 static int evq_count = 0;
 static uint32_t evq_dropped = 0;
-static bool evq_drop_logged = false;
 static portMUX_TYPE evq_mux = portMUX_INITIALIZER_UNLOCKED;
 
 typedef struct {
@@ -48,7 +47,6 @@ static wrq_entry_t wrq[WRQ_DEPTH];
 static int wrq_head = 0;
 static int wrq_count = 0;
 static uint32_t wrq_dropped = 0;
-static bool wrq_drop_logged = false;
 static portMUX_TYPE wrq_mux = portMUX_INITIALIZER_UNLOCKED;
 
 static bool started = false;
@@ -85,16 +83,12 @@ picoruby_nimble_enqueue_event(const uint8_t *pkt, uint16_t len)
     return;
   }
   taskENTER_CRITICAL(&evq_mux);
-  if (evq_count == EVQ_DEPTH) {
+  if (evq_count >= EVQ_DEPTH) {
     evq_dropped++;
     uint32_t dropped = evq_dropped;
-    bool first = !evq_drop_logged;
-    evq_drop_logged = true;
     taskEXIT_CRITICAL(&evq_mux);
-    if (first) {
-      ESP_LOGW(TAG, "event queue full (depth=%d), dropping newest; total dropped=%lu",
-               EVQ_DEPTH, (unsigned long)dropped);
-    }
+    ESP_LOGW(TAG, "event queue full (depth=%d), dropping newest; total dropped=%lu",
+             EVQ_DEPTH, (unsigned long)dropped);
     return;
   }
   int slot = (evq_head + evq_count) % EVQ_DEPTH;
@@ -110,7 +104,6 @@ picoruby_nimble_reset_events(void)
   taskENTER_CRITICAL(&evq_mux);
   evq_head = 0;
   evq_count = 0;
-  evq_drop_logged = false;
   taskEXIT_CRITICAL(&evq_mux);
   heartbeat_take_pending();
 }
@@ -120,15 +113,12 @@ picoruby_nimble_enqueue_write(uint16_t ruby_handle, const uint8_t *data, uint16_
 {
   if (ruby_handle == 0 || len == 0 || len > WRQ_PKT_MAX) return -1;
   taskENTER_CRITICAL(&wrq_mux);
-  if (wrq_count == WRQ_DEPTH) {
+  if (wrq_count >= WRQ_DEPTH) {
     wrq_dropped++;
-    bool first = !wrq_drop_logged;
-    wrq_drop_logged = true;
+    uint32_t dropped = wrq_dropped;
     taskEXIT_CRITICAL(&wrq_mux);
-    if (first) {
-      ESP_LOGW(TAG, "write queue full (depth=%d), dropping; total dropped=%lu",
-               WRQ_DEPTH, (unsigned long)wrq_dropped);
-    }
+    ESP_LOGW(TAG, "write queue full (depth=%d), dropping; total dropped=%lu",
+             WRQ_DEPTH, (unsigned long)dropped);
     return -1;
   }
   int slot = (wrq_head + wrq_count) % WRQ_DEPTH;
@@ -146,7 +136,6 @@ picoruby_nimble_reset_writes(void)
   taskENTER_CRITICAL(&wrq_mux);
   wrq_head = 0;
   wrq_count = 0;
-  wrq_drop_logged = false;
   taskEXIT_CRITICAL(&wrq_mux);
 }
 
@@ -189,7 +178,6 @@ drain_events(void)
     memcpy(buf, evq[evq_head].data, len);
     evq_head = (evq_head + 1) % EVQ_DEPTH;
     evq_count--;
-    evq_drop_logged = false;
     taskEXIT_CRITICAL(&evq_mux);
     BLE_push_event(buf, len);
   }
@@ -279,10 +267,13 @@ picoruby_nimble_start(picoruby_nimble_setup_fn setup)
     err = nvs_flash_init();
   }
   if (err != ESP_OK) {
+    ESP_LOGE(TAG, "nvs_flash_init failed: %d", err);
     return -1;
   }
 
-  if (nimble_port_init() != ESP_OK) {
+  esp_err_t port_err = nimble_port_init();
+  if (port_err != ESP_OK) {
+    ESP_LOGE(TAG, "nimble_port_init failed: %d", port_err);
     return -1;
   }
 
@@ -295,6 +286,7 @@ picoruby_nimble_start(picoruby_nimble_setup_fn setup)
   ble_hs_cfg.sm_sc = 0;
 
   if (setup && setup() != 0) {
+    ESP_LOGE(TAG, "GATT service registration failed");
     nimble_port_deinit();
     return -1;
   }
@@ -308,6 +300,7 @@ picoruby_nimble_start(picoruby_nimble_setup_fn setup)
   nimble_port_freertos_init(host_task);
 
   if (xSemaphoreTake(sync_sem, SYNC_TIMEOUT_TICKS) != pdTRUE) {
+    ESP_LOGE(TAG, "NimBLE host did not sync");
     nimble_port_stop();
     nimble_port_deinit();
     return -1;
