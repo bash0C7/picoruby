@@ -111,7 +111,7 @@ picoruby_nimble_reset_events(void)
 int
 picoruby_nimble_enqueue_write(uint16_t conn, uint16_t ruby_handle, const uint8_t *data, uint16_t len)
 {
-  if (ruby_handle == 0 || len == 0 || len > WRQ_PKT_MAX) return -1;
+  if (ruby_handle == 0 || len > WRQ_PKT_MAX) return -1;
   taskENTER_CRITICAL(&wrq_mux);
   if (wrq_count >= WRQ_DEPTH) {
     wrq_dropped++;
