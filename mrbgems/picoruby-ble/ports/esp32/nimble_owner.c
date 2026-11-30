@@ -52,12 +52,30 @@ static bool wrq_drop_logged = false;
 static portMUX_TYPE wrq_mux = portMUX_INITIALIZER_UNLOCKED;
 
 static bool started = false;
-static volatile bool synced = false;
 static uint8_t own_addr_type = BLE_OWN_ADDR_PUBLIC;
 static SemaphoreHandle_t sync_sem = NULL;
 static esp_timer_handle_t heartbeat_timer = NULL;
 static int heartbeat_depth = 0;
-static volatile bool heartbeat_pending = false;
+static bool heartbeat_pending = false;
+static portMUX_TYPE heartbeat_mux = portMUX_INITIALIZER_UNLOCKED;
+
+static void
+heartbeat_mark_pending(void)
+{
+  taskENTER_CRITICAL(&heartbeat_mux);
+  heartbeat_pending = true;
+  taskEXIT_CRITICAL(&heartbeat_mux);
+}
+
+static bool
+heartbeat_take_pending(void)
+{
+  taskENTER_CRITICAL(&heartbeat_mux);
+  bool pending = heartbeat_pending;
+  heartbeat_pending = false;
+  taskEXIT_CRITICAL(&heartbeat_mux);
+  return pending;
+}
 
 void
 picoruby_nimble_enqueue_event(const uint8_t *pkt, uint16_t len)
@@ -94,7 +112,7 @@ picoruby_nimble_reset_events(void)
   evq_count = 0;
   evq_drop_logged = false;
   taskEXIT_CRITICAL(&evq_mux);
-  heartbeat_pending = false;
+  heartbeat_take_pending();
 }
 
 int
@@ -181,7 +199,7 @@ static void
 heartbeat_timer_cb(void *arg)
 {
   (void)arg;
-  heartbeat_pending = true;
+  heartbeat_mark_pending();
 }
 
 void
@@ -190,10 +208,7 @@ picoruby_nimble_pump(void)
   flush_writes();
   picoruby_ble_refresh_read_mirrors();
   drain_events();
-  if (heartbeat_pending) {
-    heartbeat_pending = false;
-    BLE_heartbeat();
-  }
+  if (heartbeat_take_pending()) BLE_heartbeat();
 }
 
 void
@@ -224,7 +239,6 @@ on_sync(void)
   if (ble_hs_id_infer_auto(0, &own_addr_type) != 0) {
     own_addr_type = 0;
   }
-  synced = true;
   if (sync_sem) xSemaphoreGive(sync_sem);
 }
 
@@ -232,7 +246,6 @@ static void
 on_reset(int reason)
 {
   (void)reason;
-  synced = false;
 }
 
 static void
@@ -292,7 +305,6 @@ picoruby_nimble_start(picoruby_nimble_setup_fn setup)
   picoruby_nimble_reset_writes();
 
   if (sync_sem == NULL) sync_sem = xSemaphoreCreateBinary();
-  synced = false;
   nimble_port_freertos_init(host_task);
 
   if (xSemaphoreTake(sync_sem, SYNC_TIMEOUT_TICKS) != pdTRUE) {
@@ -314,7 +326,6 @@ picoruby_nimble_stop(void)
   ble_gap_disc_cancel();
   nimble_port_stop();
   nimble_port_deinit();
-  synced = false;
   started = false;
   return 0;
 }

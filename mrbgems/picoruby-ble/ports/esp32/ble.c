@@ -66,6 +66,25 @@ static uint16_t rdm_len[RDM_SLOTS];
 static int      rdm_used = 0;
 static portMUX_TYPE rdm_mux = portMUX_INITIALIZER_UNLOCKED;
 
+static uint16_t
+mirror_load(int slot, uint8_t *out)
+{
+  taskENTER_CRITICAL(&rdm_mux);
+  uint16_t n = rdm_len[slot];
+  if (n > 0) memcpy(out, rdm_buf[slot], n);
+  taskEXIT_CRITICAL(&rdm_mux);
+  return n;
+}
+
+static void
+mirror_store(int slot, const uint8_t *data, uint16_t n)
+{
+  taskENTER_CRITICAL(&rdm_mux);
+  memcpy(rdm_buf[slot], data, n);
+  rdm_len[slot] = n;
+  taskEXIT_CRITICAL(&rdm_mux);
+}
+
 static void
 uuid_to_le128(const ble_uuid_any_t *u, uint8_t out[16])
 {
@@ -164,11 +183,7 @@ gatt_access_cb(uint16_t conn, uint16_t attr_handle, struct ble_gatt_access_ctxt 
       const uint8_t *data = e->static_value;
       uint16_t len = e->static_len;
       if (e->mirror_slot >= 0) {
-        uint16_t n;
-        taskENTER_CRITICAL(&rdm_mux);
-        n = rdm_len[e->mirror_slot];
-        if (n > 0) memcpy(rd_tmp, rdm_buf[e->mirror_slot], n);
-        taskEXIT_CRITICAL(&rdm_mux);
+        uint16_t n = mirror_load(e->mirror_slot, rd_tmp);
         if (n > 0) {
           data = rd_tmp;
           len = n;
@@ -188,7 +203,7 @@ gatt_access_cb(uint16_t conn, uint16_t attr_handle, struct ble_gatt_access_ctxt 
       if (picoruby_nimble_enqueue_write(e->ruby_handle, buf, out_len) != 0) {
         return BLE_ATT_ERR_INSUFFICIENT_RES;
       }
-      con_handle = conn;
+      picoruby_ble_con_handle_set(conn);
       return 0;
     }
     default:
@@ -199,18 +214,13 @@ gatt_access_cb(uint16_t conn, uint16_t attr_handle, struct ble_gatt_access_ctxt 
 void
 picoruby_ble_refresh_read_mirrors(void)
 {
-  static uint8_t tmp[RDM_MAX];
   for (int i = 0; i < attr_map_count; i++) {
     attr_map_t *e = &attr_map[i];
     if (e->mirror_slot < 0) continue;
     BLE_read_value_t rv = { .att_handle = e->ruby_handle, .data = NULL, .size = 0 };
     if (BLE_read_data(&rv) != 0 || rv.data == NULL) continue;
     uint16_t n = rv.size > RDM_MAX ? RDM_MAX : rv.size;
-    memcpy(tmp, rv.data, n);
-    taskENTER_CRITICAL(&rdm_mux);
-    memcpy(rdm_buf[e->mirror_slot], tmp, n);
-    rdm_len[e->mirror_slot] = n;
-    taskEXIT_CRITICAL(&rdm_mux);
+    mirror_store(e->mirror_slot, rv.data, n);
   }
 }
 
@@ -494,7 +504,7 @@ picoruby_ble_gap_event(struct ble_gap_event *event, void *arg)
   switch (event->type) {
     case BLE_GAP_EVENT_CONNECT:
       if (event->connect.status == 0) {
-        con_handle = event->connect.conn_handle;
+        picoruby_ble_con_handle_set(event->connect.conn_handle);
         if (role == BLE_ROLE_CENTRAL) {
           synth_le_connection_complete(event->connect.conn_handle, 0);
         }
@@ -506,7 +516,7 @@ picoruby_ble_gap_event(struct ble_gap_event *event, void *arg)
       }
       break;
     case BLE_GAP_EVENT_DISCONNECT:
-      con_handle = 0xffff;
+      picoruby_ble_con_handle_set(0xffff);
       if (role == BLE_ROLE_PERIPHERAL || role == BLE_ROLE_CENTRAL) {
         synth_disconnection_complete(event->disconnect.conn.conn_handle,
                                      (uint8_t)event->disconnect.reason);
@@ -533,7 +543,7 @@ picoruby_ble_gap_event(struct ble_gap_event *event, void *arg)
         if (event->subscribe.cur_notify) v[0] = 0x01;
         else if (event->subscribe.cur_indicate) v[0] = 0x02;
         picoruby_nimble_enqueue_write(e->cccd_ruby_handle, v, 2);
-        con_handle = event->subscribe.conn_handle;
+        picoruby_ble_con_handle_set(event->subscribe.conn_handle);
       }
       break;
     }
@@ -567,7 +577,7 @@ BLE_init(const uint8_t *profile_data, int ble_role)
   if (picoruby_nimble_started()) {
     picoruby_nimble_stop();
   }
-  con_handle = 0xffff;
+  picoruby_ble_con_handle_set(0xffff);
   have_services = false;
   attr_map_count = 0;
   rdm_used = 0;
