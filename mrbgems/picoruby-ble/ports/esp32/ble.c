@@ -598,6 +598,7 @@ BLE_init(const uint8_t *profile_data, int ble_role)
   if (picoruby_nimble_started()) {
     picoruby_nimble_stop();
   }
+  power_state = HCI_STATE_OFF;
   have_services = false;
   attr_map_count = 0;
   rdm_used = 0;
