@@ -557,6 +557,7 @@ picoruby_ble_gap_event(struct ble_gap_event *event, void *arg)
     case BLE_GAP_EVENT_CONNECT:
       if (event->connect.status == 0) {
         if (role == BLE_ROLE_CENTRAL) {
+          ble_gattc_exchange_mtu(event->connect.conn_handle, NULL, NULL);
           synth_le_connection_complete(event->connect.conn_handle, 0);
         }
       } else if (role == BLE_ROLE_CENTRAL) {
