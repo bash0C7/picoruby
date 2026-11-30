@@ -56,7 +56,7 @@ static volatile bool synced = false;
 static uint8_t own_addr_type = BLE_OWN_ADDR_PUBLIC;
 static SemaphoreHandle_t sync_sem = NULL;
 static esp_timer_handle_t heartbeat_timer = NULL;
-static int heartbeat_depth = 0; // nest count: only the outermost disable actually stops it
+static int heartbeat_depth = 0;
 static volatile bool heartbeat_pending = false;
 
 void
@@ -210,7 +210,6 @@ picoruby_nimble_heartbeat_enable(bool enable)
   }
 }
 
-// Unconditional stop, not depth-gated: runs on every BLE_init and must not carry nesting state across sessions.
 static void
 heartbeat_force_stop(void)
 {

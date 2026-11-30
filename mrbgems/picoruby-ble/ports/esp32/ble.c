@@ -160,7 +160,7 @@ gatt_access_cb(uint16_t conn, uint16_t attr_handle, struct ble_gatt_access_ctxt 
   switch (ctxt->op) {
     case BLE_GATT_ACCESS_OP_READ_CHR:
     case BLE_GATT_ACCESS_OP_READ_DSC: {
-      static uint8_t rd_tmp[RDM_MAX]; // static is safe: this callback has only one caller task
+      static uint8_t rd_tmp[RDM_MAX];
       const uint8_t *data = e->static_value;
       uint16_t len = e->static_len;
       if (e->mirror_slot >= 0) {
@@ -175,7 +175,7 @@ gatt_access_cb(uint16_t conn, uint16_t attr_handle, struct ble_gatt_access_ctxt 
         }
       }
       if (data == NULL || len == 0) return 0;
-      return os_mbuf_append(ctxt->om, data, len) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES; // can allocate, so called after the critical section exits
+      return os_mbuf_append(ctxt->om, data, len) == 0 ? 0 : BLE_ATT_ERR_INSUFFICIENT_RES;
     }
     case BLE_GATT_ACCESS_OP_WRITE_CHR:
     case BLE_GATT_ACCESS_OP_WRITE_DSC: {
