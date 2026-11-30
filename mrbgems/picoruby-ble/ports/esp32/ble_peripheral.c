@@ -10,6 +10,7 @@
 #include "host/ble_gatt.h"
 #include "host/ble_hs_mbuf.h"
 #include "freertos/FreeRTOS.h"
+#include "esp_log.h"
 
 #include "ble_common.h"
 #include "nimble_owner.h"
@@ -60,7 +61,11 @@ adv_start(void)
 void
 BLE_peripheral_advertise(uint8_t *adv_data, uint8_t adv_data_len_in, bool connectable)
 {
-  if (adv_data_len_in > sizeof(adv_data_buf)) adv_data_len_in = sizeof(adv_data_buf);
+  if (adv_data_len_in > sizeof(adv_data_buf)) {
+    ESP_LOGE("prb_ble_evq", "advertising data of %u bytes exceeds %u, not advertised",
+             (unsigned)adv_data_len_in, (unsigned)sizeof(adv_data_buf));
+    return;
+  }
   taskENTER_CRITICAL(&adv_mux);
   memcpy(adv_data_buf, adv_data, adv_data_len_in);
   adv_data_len = adv_data_len_in;

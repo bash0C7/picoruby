@@ -75,6 +75,7 @@ value_event_len(uint16_t vlen)
 
 static uint8_t  rdm_buf[RDM_SLOTS][RDM_MAX];
 static uint16_t rdm_len[RDM_SLOTS];
+static bool     rdm_cut_logged[RDM_SLOTS];
 static int      rdm_used = 0;
 static portMUX_TYPE rdm_mux = portMUX_INITIALIZER_UNLOCKED;
 
@@ -225,7 +226,6 @@ gatt_access_cb(uint16_t conn, uint16_t attr_handle, struct ble_gatt_access_ctxt 
 void
 picoruby_ble_refresh_read_mirrors(void)
 {
-  static bool cut_logged[RDM_SLOTS];
   for (int i = 0; i < attr_map_count; i++) {
     attr_map_t *e = &attr_map[i];
     if (e->mirror_slot < 0) continue;
@@ -233,14 +233,14 @@ picoruby_ble_refresh_read_mirrors(void)
     if (BLE_read_data(&rv) != 0 || rv.data == NULL) continue;
     uint16_t n = rv.size;
     if (n > RDM_MAX) {
-      if (!cut_logged[e->mirror_slot]) {
+      if (!rdm_cut_logged[e->mirror_slot]) {
         ESP_LOGE(BLE_TAG, "read value of %u bytes for handle %u truncated to %u",
                  (unsigned)n, (unsigned)e->ruby_handle, (unsigned)RDM_MAX);
       }
-      cut_logged[e->mirror_slot] = true;
+      rdm_cut_logged[e->mirror_slot] = true;
       n = RDM_MAX;
     } else {
-      cut_logged[e->mirror_slot] = false;
+      rdm_cut_logged[e->mirror_slot] = false;
     }
     mirror_store(e->mirror_slot, rv.data, n);
   }
@@ -324,6 +324,7 @@ mirror_assign(attr_map_t *e, uint16_t flags)
   }
   e->mirror_slot = (int16_t)rdm_used++;
   rdm_len[e->mirror_slot] = 0;
+  rdm_cut_logged[e->mirror_slot] = false;
 }
 
 static int
