@@ -15,6 +15,7 @@
 #include "hardware/clocks.h"
 #include "hardware/sync.h"
 #include "pico/aon_timer.h"
+#include "pico/bootrom.h"
 #if defined(PICO_RP2350)
 #include "hardware/powman.h"
 #endif
@@ -687,6 +688,12 @@ bool
 Machine_bootsel_pressed_q(void)
 {
   return !get_bootsel_button();
+}
+
+void
+Machine_usb_boot(void)
+{
+  rom_reset_usb_boot(0, 0);
 }
 
 

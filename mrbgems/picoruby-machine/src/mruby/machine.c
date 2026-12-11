@@ -493,6 +493,17 @@ mrb_s__reboot(mrb_state *mrb, mrb_value self)
   return mrb_nil_value();
 }
 
+static mrb_value
+mrb_s_usb_boot(mrb_state *mrb, mrb_value self)
+{
+#if defined(PICORB_PLATFORM_RP2)
+  Machine_usb_boot();
+#else
+  mrb_raise(mrb, E_NOTIMP_ERROR, "Machine.usb_boot is not supported on this platform");
+#endif
+  return mrb_nil_value();
+}
+
 void
 mrb_picoruby_machine_gem_init(mrb_state* mrb)
 {
@@ -526,6 +537,7 @@ mrb_picoruby_machine_gem_init(mrb_state* mrb)
 
   mrb_define_class_method_id(mrb, module_Machine, MRB_SYM(exit), mrb_s_exit, MRB_ARGS_OPT(1));
   mrb_define_class_method_id(mrb, module_Machine, MRB_SYM(_reboot), mrb_s__reboot, MRB_ARGS_NONE());
+  mrb_define_class_method(mrb, module_Machine, "usb_boot", mrb_s_usb_boot, MRB_ARGS_NONE());
   mrb_define_class_method_id(mrb, module_Machine, MRB_SYM(check_signal), mrb_machine_check_signal, MRB_ARGS_NONE());
   mrb_define_class_method_id(mrb, module_Machine, MRB_SYM(poll_signal), mrb_machine_poll_signal, MRB_ARGS_NONE());
 

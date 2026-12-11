@@ -66,6 +66,7 @@ bool Machine_set_hwclock(const struct timespec *ts);
 bool Machine_get_hwclock(struct timespec *ts);
 void Machine_exit(int status);
 void Machine_reboot(void);
+void Machine_usb_boot(void);
 uint64_t Machine_uptime_us(void);
 
 #define MACHINE_EXIT_REBOOT 120
