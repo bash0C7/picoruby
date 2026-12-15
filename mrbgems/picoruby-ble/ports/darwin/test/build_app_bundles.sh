@@ -7,7 +7,7 @@
 # prompt on first launch). That step cannot be automated.
 set -euo pipefail
 
-DARWIN_ROOT=${DARWIN_ROOT:-/Users/bash/dev/src/github.com/bash0C7/picoruby-port-darwin}
+DARWIN_ROOT=${DARWIN_ROOT:-$(cd "$(dirname "$0")/../../../../.." && pwd)}
 TEST_DIR="$DARWIN_ROOT/mrbgems/picoruby-ble/ports/darwin/test"
 DEST=${DEST:-$HOME/Applications}
 ONLY=${1:-all}

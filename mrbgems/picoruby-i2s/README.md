@@ -17,8 +17,6 @@ Add to your ESP32 build config (gem selection only — no firmware code change):
 
 ```ruby
 conf.gem github: 'bash0C7/picoruby-i2s'
-# or, during local bring-up:
-conf.gem gemdir: '/Users/bash/dev/src/github.com/bash0C7/picoruby-i2s'
 ```
 
 ## Usage
