@@ -753,6 +753,16 @@ picoruby_ble_teardown(void)
   picoruby_nimble_proc_unlock();
 }
 
+void
+picoruby_ble_drop_link(void)
+{
+  picoruby_nimble_proc_lock();
+  if (picoruby_nimble_started() && role == BLE_ROLE_PERIPHERAL && link_handle != 0xffff) {
+    ble_gap_terminate(link_handle, BLE_ERR_REM_USER_CONN_TERM);
+  }
+  picoruby_nimble_proc_unlock();
+}
+
 /* The BLE class ends (its VM closes): let go of the shared host */
 void
 BLE_final(void)
