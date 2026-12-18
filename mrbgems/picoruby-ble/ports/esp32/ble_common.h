@@ -30,6 +30,7 @@ void picoruby_ble_on_sync(void);
 void picoruby_ble_on_reset(int reason);
 /* Stop the BLE class's advertising / scan / connection setup, drop its link */
 void picoruby_ble_teardown(void);
+void picoruby_ble_drop_link(void);
 /* Advertising / scan ended on their own (connected, completed) */
 void picoruby_ble_peripheral_adv_ended(void);
 /* The link `conn` is gone (0xffff: any): stop notifying it */
