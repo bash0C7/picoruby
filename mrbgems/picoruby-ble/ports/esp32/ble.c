@@ -653,8 +653,6 @@ gap_event_locked(struct ble_gap_event *event, void *arg)
                                      (uint8_t)event->disconnect.reason);
       }
       if (role == BLE_ROLE_PERIPHERAL) {
-        synth_disconnection_complete(event->disconnect.conn.conn_handle,
-                                     (uint8_t)event->disconnect.reason);
         picoruby_ble_peripheral_rearm_adv();
       }
       break;
