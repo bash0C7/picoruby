@@ -1,9 +1,5 @@
 module DRb
-  IS_WASM = begin ::JS::WebSocket
-              true
-            rescue NameError
-              false
-            end
+  IS_WASM = Object.const_defined?("JS::WebSocket")
 
   module WebSocket
 
