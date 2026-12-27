@@ -405,6 +405,33 @@ class TimeTest < Picotest::Test
     assert_equal(500000, t.usec)
   end
 
+  def test_tv_sec_tv_usec_tv_nsec
+    t = Time.at(1, 234567)
+    assert_equal(1, t.tv_sec)
+    assert_equal(234567, t.tv_usec)
+    assert_equal(234567000, t.tv_nsec)
+    # floored, as to_i and usec are
+    t = Time.at(-1, 250000)
+    assert_equal(-1, t.tv_sec)
+    assert_equal(250000, t.tv_usec)
+  end
+
+  def test_to_r
+    skip "no Rational in this build" unless Object.const_defined?(:Rational) && respond_to?(:Rational, true)
+    assert_equal(Rational(5, 4), Time.at(1, 250000).to_r)
+    assert_equal(Rational(-3, 4), Time.at(-1, 250000).to_r)
+    assert_equal(Rational(3, 1), Time.at(3).to_r)
+    assert_equal(Rational, Time.at(3).to_r.class)
+    # exact, where to_f is not
+    assert_equal(Rational(1741064767123457, 1000000), Time.at(1741064767, 123457).to_r)
+  end
+
+  def test_ctime
+    t = Time.utc(2025, 3, 4, 5, 6, 7)
+    assert_equal("Tue Mar  4 05:06:07 2025", t.ctime)
+    assert_equal("Tue Mar  4 05:06:07 2025", t.asctime)
+  end
+
   def test_arithmetic_keeps_the_zone
     t = Time.utc(2025, 3, 4, 5, 6, 7)
     assert_true((t + 60).utc?)
@@ -420,6 +447,36 @@ class TimeTest < Picotest::Test
     assert_equal(1, Time.at(1, 1500, :nsec).usec)
     assert_equal(250000, Time.at(1.25).usec)
     assert_equal(1, Time.at(1.25).to_i)
+  end
+
+  def test_at_with_a_time
+    utc = Time.at(1741064767, 123456).utc
+    t = Time.at(utc)
+    assert_equal(utc, t)
+    assert_equal(123456, t.usec)
+    assert_true(t.utc?)
+
+    fixed = Time.new(2025, 3, 4, 5, 6, 7, "+09:00")
+    t = Time.at(fixed)
+    assert_equal(fixed, t)
+    assert_equal(5, t.hour)
+    assert_equal(32400, t.utc_offset)
+
+    # before 1970, with a fraction
+    assert_equal(Time.at(-0.5), Time.at(Time.at(-0.5)))
+
+    # a Time of its own
+    local = Time.at(0)
+    t = Time.at(local)
+    t.utc
+    assert_true(t.utc?)
+    assert_false(local.utc?)
+  end
+
+  def test_at_with_a_time_and_a_fraction
+    t = Time.at(0)
+    assert_raise(TypeError) { Time.at(t, 1) }
+    assert_raise(TypeError) { Time.at(t, 1, :usec) }
   end
 
   def test_eql_and_hash
