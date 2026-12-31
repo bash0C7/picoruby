@@ -10,8 +10,12 @@
 /* mbedtls includes */
 #include "mbedtls/net_sockets.h"
 #include "mbedtls/ssl.h"
+#if MBEDTLS_VERSION_MAJOR < 4
 #include "mbedtls/entropy.h"
 #include "mbedtls/ctr_drbg.h"
+#else
+#include "psa/crypto.h"
+#endif
 #include "mbedtls/error.h"
 
 /* SSL connection states */
@@ -23,8 +27,10 @@
 /* SSL Context structure */
 struct picorb_ssl_context {
   mbedtls_ssl_config ssl_config;
+#if MBEDTLS_VERSION_MAJOR < 4
   mbedtls_entropy_context entropy;
   mbedtls_ctr_drbg_context ctr_drbg;
+#endif
   mbedtls_x509_crt cacert;
   mbedtls_x509_crt cert;
   mbedtls_pk_context key;
@@ -55,8 +61,10 @@ SSLContext_create(picorb_state *vm)
   if (!ctx) return NULL;
 
   mbedtls_ssl_config_init(&ctx->ssl_config);
+#if MBEDTLS_VERSION_MAJOR < 4
   mbedtls_entropy_init(&ctx->entropy);
   mbedtls_ctr_drbg_init(&ctx->ctr_drbg);
+#endif
   mbedtls_x509_crt_init(&ctx->cacert);
   mbedtls_x509_crt_init(&ctx->cert);
   mbedtls_pk_init(&ctx->key);
@@ -65,10 +73,17 @@ SSLContext_create(picorb_state *vm)
   ctx->verify_mode = SSL_VERIFY_PEER;
 
   /* Seed the random number generator */
+#if MBEDTLS_VERSION_MAJOR < 4
   if (mbedtls_ctr_drbg_seed(&ctx->ctr_drbg, mbedtls_entropy_func, &ctx->entropy, NULL, 0) != 0) {
     SSLContext_free(vm, ctx);
     return NULL;
   }
+#else
+  if (psa_crypto_init() != PSA_SUCCESS) {
+    SSLContext_free(vm, ctx);
+    return NULL;
+  }
+#endif
 
   /* Setup SSL/TLS configuration */
   if (mbedtls_ssl_config_defaults(&ctx->ssl_config,
@@ -79,7 +94,9 @@ SSLContext_create(picorb_state *vm)
     return NULL;
   }
 
+#if MBEDTLS_VERSION_MAJOR < 4
   mbedtls_ssl_conf_rng(&ctx->ssl_config, mbedtls_ctr_drbg_random, &ctx->ctr_drbg);
+#endif
 
   /* Default to verifying peer certificate */
   mbedtls_ssl_conf_authmode(&ctx->ssl_config, MBEDTLS_SSL_VERIFY_REQUIRED);
@@ -95,8 +112,10 @@ SSLContext_free(picorb_state *vm, picorb_ssl_context_t *ctx)
   mbedtls_x509_crt_free(&ctx->cert);
   mbedtls_pk_free(&ctx->key);
   mbedtls_ssl_config_free(&ctx->ssl_config);
+#if MBEDTLS_VERSION_MAJOR < 4
   mbedtls_ctr_drbg_free(&ctx->ctr_drbg);
   mbedtls_entropy_free(&ctx->entropy);
+#endif
   picorb_free(vm, ctx);
 }
 
@@ -161,7 +180,11 @@ SSLContext_set_key(picorb_state *vm, picorb_ssl_context_t *ctx, const void *addr
 {
   if (!ctx || !addr || size == 0) return false;
 
+#if MBEDTLS_VERSION_MAJOR < 4
   int ret = mbedtls_pk_parse_key(&ctx->key, (const unsigned char *)addr, size + 1, NULL, 0, NULL, NULL);
+#else
+  int ret = mbedtls_pk_parse_key(&ctx->key, (const unsigned char *)addr, size + 1, NULL, 0);
+#endif
   if (ret != 0) {
     return false;
   }

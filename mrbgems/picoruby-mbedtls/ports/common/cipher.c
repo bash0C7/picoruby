@@ -1,3 +1,5 @@
+#include "mbedtls/build_info.h"
+#if MBEDTLS_VERSION_MAJOR < 4
 #include "cipher.h"
 #include "mbedtls/cipher.h"
 #include "mbedtls/aes.h"
@@ -278,3 +280,4 @@ MbedTLS_cipher_check_tag(unsigned char *data, const unsigned char *tag, size_t t
   }
   return CIPHER_SUCCESS;
 }
+#endif

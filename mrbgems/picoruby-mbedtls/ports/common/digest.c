@@ -1,7 +1,7 @@
+/* Mbed TLS 4 declares mbedtls_md_info_from_ctx only with this */
+#define MBEDTLS_DECLARE_PRIVATE_IDENTIFIERS
 #include "digest.h"
 #include "mbedtls/md.h"
-#include "mbedtls/sha1.h"
-#include "mbedtls/sha256.h"
 #include <string.h>
 
 int

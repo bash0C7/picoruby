@@ -1,3 +1,5 @@
+#include "mbedtls/build_info.h"
+#if MBEDTLS_VERSION_MAJOR < 4
 /* MbedTLS_hmac_clone copies hmac_ctx, which mbedtls_md_clone leaves */
 #define MBEDTLS_ALLOW_PRIVATE_ACCESS
 #include "hmac.h"
@@ -120,3 +122,4 @@ MbedTLS_hmac_free(void *data)
   hmac_instance_t *instance_data = (hmac_instance_t *)data;
   mbedtls_md_free(&instance_data->ctx);
 }
+#endif

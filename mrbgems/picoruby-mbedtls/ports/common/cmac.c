@@ -1,3 +1,5 @@
+#include "mbedtls/build_info.h"
+#if MBEDTLS_VERSION_MAJOR < 4
 #include "cmac.h"
 #include "mbedtls/cmac.h"
 #include "mbedtls/error.h"
@@ -73,3 +75,4 @@ MbedTLS_cmac_free(unsigned char *data)
   cmac_instance_t *instance_data = (cmac_instance_t *)data;
   mbedtls_cipher_free(&instance_data->ctx);
 }
+#endif

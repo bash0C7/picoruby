@@ -1,3 +1,5 @@
+#include "mbedtls/build_info.h"
+#if MBEDTLS_VERSION_MAJOR < 4
 #include "pkey.h"
 #define MBEDTLS_ALLOW_PRIVATE_ACCESS
 #include "mbedtls/entropy.h"
@@ -262,3 +264,4 @@ MbedTLS_pkey_strerror(int ret, char *buf, size_t buflen)
 {
   mbedtls_strerror(ret, buf, buflen);
 }
+#endif
