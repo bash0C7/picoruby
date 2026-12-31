@@ -1,7 +1,11 @@
 #include <string.h>
 #include "driver/i2c_master.h"
 #include "esp_rom_gpio.h"
+#if __has_include("hal/i2c_periph.h")
+#include "hal/i2c_periph.h"
+#else
 #include "soc/i2c_periph.h"
+#endif
 
 #include "../../include/i2c.h"
 
